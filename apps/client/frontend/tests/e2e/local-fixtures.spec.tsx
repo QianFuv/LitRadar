@@ -2822,8 +2822,7 @@ async function readReaderScrollTop(locator: Locator): Promise<number> {
 
 /**
  * Scroll a reader to its related articles, open one, and expect the new article at the very top
- * of the reader, staying there once its own related articles load; going back lands at the top
- * too.
+ * of the reader. Going back restores the original scroll position and related article focus.
  *
  * @param page - Playwright browser page.
  * @param reader - Docked reading desk or narrow sheet.
@@ -2834,7 +2833,8 @@ async function expectRelatedArticleOpensAtTop(page: Page, reader: Locator): Prom
   await expect(target).toBeAttached();
   await target.scrollIntoViewIfNeeded();
   await expect(target).toBeInViewport();
-  expect(await readReaderScrollTop(target)).toBeGreaterThan(100);
+  const originalTop = await readReaderScrollTop(target);
+  expect(originalTop).toBeGreaterThan(100);
 
   await target.click();
   const back = reader.getByRole('button', { name: '返回上一篇' });
@@ -2848,7 +2848,8 @@ async function expectRelatedArticleOpensAtTop(page: Page, reader: Locator): Prom
   expect(await readReaderScrollTop(target)).toBeGreaterThan(100);
   await back.click();
   await expect(back).toBeHidden();
-  await expect.poll(() => readReaderScrollTop(related)).toBe(0);
+  await expect(target).toBeFocused();
+  await expect.poll(() => readReaderScrollTop(target)).toBe(originalTop);
 }
 
 /**

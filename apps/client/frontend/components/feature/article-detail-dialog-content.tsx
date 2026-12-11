@@ -150,29 +150,23 @@ type ArticleTrailProps = {
   onBack?: () => void;
   /** Article that `onBack` returns to. */
   previousArticle?: Article;
-  /** Open a related article in place. */
-  onOpenRelated: (article: Article) => void;
+  navigation: ReturnType<typeof useRelatedArticleTrail>;
 };
 
-/**
- * Scroll the reader holding an article view back to its very top when the view mounts. Every way
- * of showing another article in the same reader mounts a new view: picking a list row, a related
- * article, going back, or another relation-graph node. The nearest scrolling ancestor is reset
- * directly rather than with `scrollIntoView`, which aligns the view's own edge and would leave the
- * reader's top padding scrolled out of sight.
- *
- * @param viewRef - Root element of the mounted article view.
- */
-function useReaderScrollTopOnMount(viewRef: RefObject<HTMLElement | null>): void {
+/** Find the scrolling reader shared by the detail body and its related links. */
+function readerScroller(child: HTMLElement | null) {
+  for (let element = child?.parentElement; element; element = element.parentElement) {
+    const { overflowY } = getComputedStyle(element);
+    if (overflowY === 'auto' || overflowY === 'scroll') return element;
+  }
+  return null;
+}
+
+/** Open new articles at the top and restore the previous offset on back navigation. */
+function useReaderPosition(viewRef: RefObject<HTMLElement | null>, top: number) {
   useLayoutEffect(() => {
-    for (let element = viewRef.current?.parentElement; element; element = element.parentElement) {
-      const { overflowY } = getComputedStyle(element);
-      if (overflowY === 'auto' || overflowY === 'scroll') {
-        element.scrollTo?.({ top: 0, behavior: 'instant' });
-        return;
-      }
-    }
-  }, [viewRef]);
+    readerScroller(viewRef.current)?.scrollTo?.({ top, behavior: 'instant' });
+  }, [viewRef, top]);
 }
 
 /**
@@ -181,12 +175,44 @@ function useReaderScrollTopOnMount(viewRef: RefObject<HTMLElement | null>): void
  * @returns Current related article, the related article below it, and navigation actions.
  */
 function useRelatedArticleTrail() {
-  const [trail, setTrail] = useState<Article[]>([]);
+  type Step = { article: Article; top: number };
+  const [trail, setTrail] = useState<Step[]>([]);
+  const [returnPoint, setReturnPoint] = useState<Step>();
+  const pendingFocus = useRef<Step | undefined>(undefined);
+
+  /** Remember where the reader left the source article. */
+  function open(article: Article, trigger: HTMLButtonElement) {
+    const top = readerScroller(trigger)?.scrollTop ?? 0;
+    pendingFocus.current = undefined;
+    setReturnPoint(undefined);
+    setTrail((current) => [...current.slice(-9), { article, top }]);
+  }
+
+  /** Restore the source link once its possibly deferred list mounts. */
+  function restoreLink(button: HTMLButtonElement | null) {
+    const step = pendingFocus.current;
+    if (!button || !step) return;
+    pendingFocus.current = undefined;
+    button.focus({ preventScroll: true });
+    readerScroller(button)?.scrollTo?.({ top: step.top, behavior: 'instant' });
+  }
+
+  /** Pop one reading step without losing the corresponding return position. */
+  function back() {
+    const step = trail.at(-1);
+    pendingFocus.current = step;
+    setReturnPoint(step);
+    setTrail(trail.slice(0, -1));
+  }
+
   return {
-    current: trail.at(-1),
-    previous: trail.at(-2),
-    open: (article: Article) => setTrail((current) => [...current.slice(-9), article]),
-    back: () => setTrail((current) => current.slice(0, -1)),
+    current: trail.at(-1)?.article,
+    previous: trail.at(-2)?.article,
+    top: returnPoint?.top ?? 0,
+    returnId: returnPoint?.article.article_id,
+    restoreLink,
+    open,
+    back,
   };
 }
 
@@ -274,12 +300,12 @@ export function ArticleDetailDialogContent(props: ArticleDetailDialogContentProp
                 dbName={props.dbName}
                 {...favoriteProps}
                 onBack={trail.back}
-                onOpenRelated={trail.open}
+                navigation={trail}
               />
             )}
           </RelatedArticleFavoriteState>
         ) : (
-          <ArticleDialogBodyView {...props} onOpenRelated={trail.open} />
+          <ArticleDialogBodyView {...props} navigation={trail} />
         )}
       </div>
     </DialogContent>
@@ -295,8 +321,8 @@ export function ArticleDetailDialogContent(props: ArticleDetailDialogContentProp
 function ArticleDialogBodyView(props: ArticleDetailDialogContentProps & ArticleTrailProps) {
   const state = useArticleDetailViewState(props);
   const rootRef = useRef<HTMLDivElement>(null);
-  useReaderScrollTopOnMount(rootRef);
-  return <div ref={rootRef}>{renderArticleDetailBody(state, 'dialog', props.onOpenRelated)}</div>;
+  useReaderPosition(rootRef, props.navigation.top);
+  return <div ref={rootRef}>{renderArticleDetailBody(state, 'dialog', props.navigation)}</div>;
 }
 
 /**
@@ -365,13 +391,13 @@ export function ArticleDetailPane(props: ArticleDetailDialogContentProps) {
             {...favoriteProps}
             onBack={trail.back}
             previousArticle={trail.previous ?? props.article}
-            onOpenRelated={trail.open}
+            navigation={trail}
           />
         )}
       </RelatedArticleFavoriteState>
     );
   }
-  return <ArticlePaneView {...props} onOpenRelated={trail.open} />;
+  return <ArticlePaneView {...props} navigation={trail} />;
 }
 
 /**
@@ -387,7 +413,7 @@ export function ArticleDetailPane(props: ArticleDetailDialogContentProps) {
 function ArticlePaneView(props: ArticleDetailDialogContentProps & ArticleTrailProps) {
   const state = useArticleDetailViewState(props);
   const articleRef = useRef<HTMLElement>(null);
-  useReaderScrollTopOnMount(articleRef);
+  useReaderPosition(articleRef, props.navigation.top);
   return (
     <MotionPresence initial>
       <MotionArticle
@@ -430,7 +456,7 @@ function ArticlePaneView(props: ArticleDetailDialogContentProps & ArticleTrailPr
           </div>
         </div>
         <div {...stylex.props(styles.articlePaneViewDiv2)}>
-          {renderArticleDetailBody(state, 'pane', props.onOpenRelated)}
+          {renderArticleDetailBody(state, 'pane', props.navigation)}
         </div>
       </MotionArticle>
     </MotionPresence>
@@ -441,7 +467,7 @@ function ArticlePaneView(props: ArticleDetailDialogContentProps & ArticleTrailPr
 function renderArticleDetailBody(
   state: ArticleDetailViewState,
   variant: ArticleDetailVariant,
-  onOpenRelated: (article: Article) => void,
+  navigation: ArticleTrailProps['navigation'],
 ) {
   const { article } = state;
   const isOpenAccess = isEnabledFlag(article.open_access);
@@ -488,7 +514,13 @@ function renderArticleDetailBody(
       </section>
 
       {renderArticleMetadata(article, state.journal)}
-      <RelatedArticles article={article} dbName={state.dbName} onOpen={onOpenRelated} />
+      <RelatedArticles
+        article={article}
+        dbName={state.dbName}
+        onOpen={navigation.open}
+        returnId={navigation.returnId}
+        restoreLink={navigation.restoreLink}
+      />
     </div>
   );
 }

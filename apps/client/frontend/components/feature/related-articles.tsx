@@ -21,7 +21,9 @@ type RelatedArticlesProps = {
   article: Article;
   dbName: string;
   /** Open a related article in the current reader. */
-  onOpen: (article: Article) => void;
+  onOpen: (article: Article, trigger: HTMLButtonElement) => void;
+  returnId?: string;
+  restoreLink: (button: HTMLButtonElement | null) => void;
 };
 
 /**
@@ -30,7 +32,13 @@ type RelatedArticlesProps = {
  * @param props - Source article, database, and open callback.
  * @returns Related-article section.
  */
-export function RelatedArticles({ article, dbName, onOpen }: RelatedArticlesProps) {
+export function RelatedArticles({
+  article,
+  dbName,
+  onOpen,
+  returnId,
+  restoreLink,
+}: RelatedArticlesProps) {
   const { ref, isInView } = useInView({ isOnce: true, rootMargin: '300px' });
   const relatedQuery = useQuery({
     ...relatedArticlesQuery(article.article_id, dbName, RELATED_ARTICLE_LIMIT),
@@ -86,7 +94,8 @@ export function RelatedArticles({ article, dbName, onOpen }: RelatedArticlesProp
                     type="button"
                     {...hoverHighlightItemProps}
                     {...stylex.props(styles.relatedArticlesButton)}
-                    onClick={() => onOpen(candidate)}
+                    ref={candidate.article_id === returnId ? restoreLink : undefined}
+                    onClick={(event) => onOpen(candidate, event.currentTarget)}
                   >
                     <span {...stylex.props(styles.relatedArticlesSpan3)}>
                       {getArticleDisplayTitle(candidate)}

@@ -126,6 +126,9 @@ async function opensRelatedArticleInPlace(): Promise<void> {
     ).toBeInTheDocument(),
   );
   expect(within(dialog).queryByRole('button', { name: '返回上一篇' })).not.toBeInTheDocument();
+  expect(
+    await within(dialog).findByRole('button', { name: /Traffic forecasting with graph/ }),
+  ).toHaveFocus();
 }
 
 beforeEach(() => {
