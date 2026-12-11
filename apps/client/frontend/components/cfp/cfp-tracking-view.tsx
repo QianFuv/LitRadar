@@ -6,6 +6,8 @@ import { hashKey, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/r
 import { useSearch } from '@tanstack/react-router';
 import { Layers, Megaphone, Search } from '@/components/ui/animated-icons';
 
+import { CfpDeadlineList, collectCfpDeadlines, type CfpMode } from '@/components/cfp/cfp-deadlines';
+import { cfpFollowId, useCfpFollowing } from '@/components/cfp/cfp-following';
 import { CfpNoticeCard, CfpSourceFooter } from '@/components/cfp/cfp-notice-card';
 import {
   CfpJournalList,
@@ -24,6 +26,7 @@ import { RevealItem } from '@/components/ui/reveal';
 import { Skeleton } from '@/components/ui/skeleton';
 import { LIST_ITEM_VARIANTS, MotionDiv, MotionPresence } from '@/components/ui/motion';
 import { StateMessage } from '@/components/ui/state-message';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
   ApiError,
   databasesQuery,
@@ -34,6 +37,7 @@ import {
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { useUpdateWorkspaceSearch, WORKSPACE_ROUTE_ID } from '@/lib/search-params';
+import { READER_DOCK_MEDIA_QUERY, useMediaQuery } from '@/lib/use-media-query';
 import * as stylex from '@stylexjs/stylex';
 import { colors, lineHeights } from '@/lib/theme.stylex';
 
@@ -62,7 +66,6 @@ const CFP_PREFETCH_INTENT_DELAY_MS = 150;
 /** Compose the journal directory and the reading desk with independent CFP selections. */
 export function CfpTrackingView() {
   const state = useCfpViewState();
-  const [isReaderSheetOpen, setIsReaderSheetOpen] = useState(false);
 
   return (
     <WorkspaceShell
@@ -96,32 +99,40 @@ export function CfpTrackingView() {
           </div>
         ),
         description: '期刊征稿需求与时间安排',
-        isSheetOpen: isReaderSheetOpen,
-        onSheetOpenChange: setIsReaderSheetOpen,
+        isSheetOpen: state.isSheetOpen,
+        onSheetOpenChange: state.setSheetOpen,
         title: state.selected?.title ?? '征稿详情',
       }}
       readerPlaceholder={null}
     >
-      {renderCfpJournalPanel(state, () => setIsReaderSheetOpen(true))}
+      {renderCfpJournalPanel(state)}
     </WorkspaceShell>
   );
 }
 
-/** Own unchanged CFP hooks, requests, cursor recovery and dependent reset order. */
+/** Coordinate journal and deadline browsing while keeping the selected database local to CFP. */
 function useCfpViewState() {
   const { user } = useAuth();
   const search = useSearch({ from: WORKSPACE_ROUTE_ID });
   const updateSearch = useUpdateWorkspaceSearch();
   const selectedDatabase = search.cfp_db ?? '';
   const selectedCatalogId = search.cfp_journal ?? '';
+  const isDocked = useMediaQuery(READER_DOCK_MEDIA_QUERY);
+  const [isSheetOpen, setSheetOpen] = useState(!isDocked && search.cfp_open === '1');
+  const [mode, setMode] = useState<CfpMode>('journals');
+  const [noticeKey, setNoticeKey] = useState<string | null>(null);
 
-  /**
-   * Select a CFP journal in the URL, or clear the selection.
-   *
-   * @param catalogId - Journal catalog id, or null to clear it.
-   */
-  const setSelectedCatalogId = (catalogId: string | null) => {
-    void updateSearch((current) => ({ ...current, cfp_journal: catalogId || undefined }));
+  useEffect(() => {
+    if (search.cfp_open === '1') {
+      void updateSearch((current) => ({ ...current, cfp_open: undefined }));
+    }
+  }, [search.cfp_open, updateSearch]);
+
+  /** Open a journal, optionally focusing a single call from the deadline or following list. */
+  const selectJournal = (catalogId: string, key: string | null = null) => {
+    setNoticeKey(key);
+    setSheetOpen(!isDocked);
+    void updateSearch((current) => ({ ...current, cfp_journal: catalogId }));
   };
   const [journalSearch, setJournalSearch] = useState('');
   const [shouldShowClosed, setShouldShowClosed] = useState(false);
@@ -131,6 +142,7 @@ function useCfpViewState() {
   });
   const databases = databasesResult.data ?? [];
   const database = getCfpDatabase(databases, selectedDatabase);
+  const following = useCfpFollowing(user?.id, database);
   const queryClient = useQueryClient();
   const cursorRecovery = useRef<string | null>(null);
   const journalsQuery = useQuery({
@@ -138,31 +150,57 @@ function useCfpViewState() {
     enabled: Boolean(user && database),
     staleTime: CFP_STALE_TIME_MS,
   });
-  const journals = useMemo(() => journalsQuery.data?.items ?? [], [journalsQuery.data]);
+  const catalog = journalsQuery.data;
+  const journals = useMemo(() => catalog?.items ?? [], [catalog]);
   const journalGroups = useMemo(() => groupCfpJournals(journals), [journals]);
+  const query = journalSearch.trim().toLocaleLowerCase();
   const filteredGroups = useMemo(() => {
-    const query = journalSearch.trim().toLocaleLowerCase();
+    if (!query || mode !== 'journals') return journalGroups;
     return journalGroups.map((group) => ({
       ...group,
-      journals: group.journals.filter(
-        (journal) =>
-          !query ||
-          [journal.title, ...journal.allIssns, ...journal.titleAliases].some((value) =>
-            value.toLocaleLowerCase().includes(query),
-          ),
+      journals: group.journals.filter((journal) =>
+        [journal.title, ...journal.allIssns, ...journal.titleAliases].some((value) =>
+          value.toLocaleLowerCase().includes(query),
+        ),
       ),
     }));
-  }, [journalSearch, journalGroups]);
-  const selectedCatalog = getCfpCatalog(journals, journalGroups, selectedCatalogId);
+  }, [mode, query, journalGroups]);
+  const deadlineList = useMemo(
+    () =>
+      catalog && mode !== 'journals'
+        ? collectCfpDeadlines(catalog, following.ids, mode === 'following')
+        : { rows: [], missing: [] },
+    [catalog, following.ids, mode],
+  );
+  const deadlineRows = useMemo(
+    () =>
+      query
+        ? deadlineList.rows.filter(({ deadline, journal }) =>
+            [deadline.title, journal.title, ...journal.allIssns, ...journal.titleAliases].some(
+              (value) => value.toLocaleLowerCase().includes(query),
+            ),
+          )
+        : deadlineList.rows,
+    [deadlineList.rows, query],
+  );
+  const selectedDeadline = deadlineRows.find((row) => row.key === noticeKey) ?? deadlineRows[0];
+  const selectedCatalog =
+    mode === 'journals'
+      ? getCfpCatalog(journals, journalGroups, selectedCatalogId)
+      : selectedDeadline?.journal;
+  const includeClosed = mode === 'journals' && shouldShowClosed;
+  const isReaderVisible = isDocked || isSheetOpen;
   const noticeQuery = cfpNoticesQuery({
     dbName: database,
     catalogId: selectedCatalog?.catalogId ?? '',
-    includeClosed: shouldShowClosed,
+    includeClosed,
   });
   const noticeQueryKey = noticeQuery.queryKey;
   const noticesQuery = useInfiniteQuery({
     ...noticeQuery,
-    enabled: Boolean(user && database && selectedCatalog),
+    enabled: Boolean(
+      user && database && selectedCatalog?.coverage === 'adapted' && isReaderVisible,
+    ),
     retry: false,
     staleTime: CFP_STALE_TIME_MS,
   });
@@ -170,7 +208,7 @@ function useCfpViewState() {
     (catalogId: string) => {
       if (!database) return;
       void queryClient.prefetchInfiniteQuery({
-        ...cfpNoticesQuery({ dbName: database, catalogId, includeClosed: shouldShowClosed }),
+        ...cfpNoticesQuery({ dbName: database, catalogId, includeClosed }),
         staleTime: CFP_STALE_TIME_MS,
       });
     },
@@ -200,10 +238,20 @@ function useCfpViewState() {
   }, [cursorRecoveryKey, noticeQueryKey, noticesQuery.error, noticesQuery.isSuccess, queryClient]);
   const selected = getSelectedCfpJournal(noticesQuery.data, selectedCatalog);
   const { data: noticeData, isError: isNoticeError } = noticesQuery;
-  const visibleNotices = useMemo(
+  const loadedNotices = useMemo(
     () => getCfpVisibleNotices({ data: noticeData, isError: isNoticeError }),
     [noticeData, isNoticeError],
   );
+  const activeId = selectedDeadline?.deadline.id;
+  const visibleNotices = useMemo(
+    () => (activeId ? loadedNotices.filter((notice) => notice.id === activeId) : loadedNotices),
+    [activeId, loadedNotices],
+  );
+  const { fetchNextPage, hasNextPage, isFetching } = noticesQuery;
+  const isLocating = Boolean(activeId && !visibleNotices.length && hasNextPage && !isNoticeError);
+  useEffect(() => {
+    if (isReaderVisible && isLocating && !isFetching) void fetchNextPage();
+  }, [isReaderVisible, isLocating, isFetching, fetchNextPage]);
   const currentCount = selected?.currentCount ?? 0;
   const isLoading = databasesResult.isLoading || journalsQuery.isLoading;
   const error = databasesResult.error ?? journalsQuery.error;
@@ -216,6 +264,7 @@ function useCfpViewState() {
       cfp_journal: undefined,
     }));
     setJournalSearch('');
+    setNoticeKey(null);
     setShouldShowClosed(false);
   }
 
@@ -226,7 +275,16 @@ function useCfpViewState() {
   }
 
   return {
-    setSelectedCatalogId,
+    selectJournal,
+    isSheetOpen,
+    setSheetOpen,
+    following,
+    mode,
+    setMode,
+    deadlineRows,
+    missing: deadlineList.missing,
+    selectedDeadline,
+    isLocating,
     journalSearch,
     setJournalSearch,
     shouldShowClosed,
@@ -251,10 +309,10 @@ type CfpViewState = ReturnType<typeof useCfpViewState>;
 
 /** Retain notice loading, records, verified source and empty presentation priority. */
 function renderCfpNoticeContent(
-  state: Pick<CfpViewState, 'noticesQuery' | 'visibleNotices'>,
+  state: CfpViewState,
   selected: NonNullable<CfpViewState['selected']>,
 ) {
-  const { noticesQuery, visibleNotices } = state;
+  const { noticesQuery, visibleNotices, following } = state;
   if (noticesQuery.isLoading) return null;
   if (visibleNotices.length)
     return (
@@ -266,10 +324,32 @@ function renderCfpNoticeContent(
             initial="hidden"
             animate="visible"
           >
-            <CfpNoticeCard notice={notice} />
+            <CfpNoticeCard
+              notice={notice}
+              isFollowing={following.ids.has(cfpFollowId(selected.catalogId, notice.id))}
+              onFollow={(value) => {
+                const didSave = following.update(
+                  [cfpFollowId(selected.catalogId, notice.id)],
+                  value,
+                );
+                if (didSave && !value && state.mode === 'following') state.setSheetOpen(false);
+              }}
+            />
           </MotionDiv>
         ))}
       </MotionPresence>
+    );
+  if (state.selectedDeadline)
+    return (
+      <StateMessage
+        title="征稿已更新"
+        description="当前公告已不在进行中的征稿列表内。"
+        action={
+          <Button variant="outline" size="sm" onClick={state.handleRetry}>
+            刷新目录
+          </Button>
+        }
+      />
     );
   if (selected.sourceStatement)
     return (
@@ -302,13 +382,7 @@ function renderCfpNoticeContent(
 }
 
 /** Retain historical filtering, pagination and refresh-warning placement. */
-function renderCfpNotices(
-  state: Pick<
-    CfpViewState,
-    'shouldShowClosed' | 'setShouldShowClosed' | 'noticesQuery' | 'visibleNotices'
-  >,
-  selected: NonNullable<CfpViewState['selected']>,
-) {
+function renderCfpNotices(state: CfpViewState, selected: NonNullable<CfpViewState['selected']>) {
   const { shouldShowClosed, setShouldShowClosed, noticesQuery } = state;
 
   return (
@@ -318,13 +392,27 @@ function renderCfpNotices(
           <Megaphone animateOnView xstyle={styles.renderCfpNoticesMegaphone} aria-hidden="true" />
           征稿需求
         </h2>
-        <label {...stylex.props(styles.renderCfpNoticesLabel)}>
-          <Checkbox checked={shouldShowClosed} onCheckedChange={setShouldShowClosed} />
-          显示已结束及历史
-        </label>
+        {state.selectedDeadline ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              state.selectJournal(selected.catalogId);
+              state.setJournalSearch('');
+              state.setMode('journals');
+            }}
+          >
+            查看本刊全部征稿
+          </Button>
+        ) : (
+          <label {...stylex.props(styles.renderCfpNoticesLabel)}>
+            <Checkbox checked={shouldShowClosed} onCheckedChange={setShouldShowClosed} />
+            显示已结束及历史
+          </label>
+        )}
       </div>
       <RevealItem
-        isReady={!noticesQuery.isLoading}
+        isReady={!noticesQuery.isLoading && !state.isLocating}
         xstyle={[styles.renderCfpNoticesSectionItem, styles.renderCfpNoticesRevealItem]}
         placeholder={
           <div>
@@ -335,7 +423,7 @@ function renderCfpNotices(
       >
         {renderCfpNoticeContent(state, selected)}
       </RevealItem>
-      {noticesQuery.hasNextPage && !noticesQuery.isError && (
+      {!state.selectedDeadline && noticesQuery.hasNextPage && !noticesQuery.isError && (
         <Button
           variant="outline"
           xstyle={[styles.renderCfpNoticesSectionItem, styles.renderCfpNoticesButton]}
@@ -362,10 +450,7 @@ function renderCfpNotices(
 
 /** Retain notice-error precedence over unadapted and adapted journals. */
 function renderCfpNoticeState(
-  state: Pick<
-    CfpViewState,
-    'shouldShowClosed' | 'setShouldShowClosed' | 'noticesQuery' | 'visibleNotices'
-  >,
+  state: CfpViewState,
   selected: NonNullable<CfpViewState['selected']>,
 ) {
   const { noticesQuery } = state;
@@ -427,11 +512,20 @@ function renderCfpWorkspace(state: CfpViewState) {
         hints={[]}
       />
     );
+  if (!selected && state.mode !== 'journals')
+    return (
+      <ReaderPlaceholder
+        title={state.mode === 'following' ? '暂无匹配的关注' : '暂无匹配的征稿'}
+        description="可切换到期刊目录或调整搜索词。"
+        hints={[]}
+      />
+    );
   if (!selected)
     return <StateMessage title="暂无可用期刊" description="当前数据库还没有期刊目录。" />;
   return (
     <>
       {renderCfpJournalHeader(state, selected)}
+      {state.following.hasError && <p role="alert">无法更新本机关注，请检查浏览器存储权限。</p>}
       {renderCfpNoticeState(state, selected)}
     </>
   );
@@ -452,9 +546,13 @@ function renderCfpHeader(state: CfpViewState) {
 
   return (
     <div>
-      <div {...stylex.props(styles.renderCfpNoticeContentDivItem)}>
+      <div {...stylex.props(styles.renderCfpNoticeContentDivItem, styles.modeHeader)}>
         <h1 {...stylex.props(styles.renderCfpHeaderH1)}>征稿追踪</h1>
-        <p {...stylex.props(styles.renderCfpHeaderP)}>按期刊发现征稿主题与投稿要求</p>
+        <ToggleGroup aria-label="征稿视图" value={state.mode} onValueChange={state.setMode}>
+          <ToggleGroupItem value="journals">期刊</ToggleGroupItem>
+          <ToggleGroupItem value="deadlines">截止日</ToggleGroupItem>
+          <ToggleGroupItem value="following">关注</ToggleGroupItem>
+        </ToggleGroup>
       </div>
       <div {...stylex.props(styles.renderCfpNoticeContentDivItem, styles.renderCfpHeaderDiv)}>
         <RevealItem
@@ -476,14 +574,18 @@ function renderCfpHeader(state: CfpViewState) {
           xstyle={styles.renderCfpHeaderRevealItem2}
           placeholder={<Skeleton xstyle={styles.renderCfpHeaderSkeleton2} />}
         >
-          <span {...stylex.props(styles.renderCfpHeaderSpan)}>{journals.length} 本期刊</span>
+          <span {...stylex.props(styles.renderCfpHeaderSpan)}>
+            {state.mode === 'journals'
+              ? `${journals.length} 本期刊`
+              : `${state.deadlineRows.length} 条征稿`}
+          </span>
         </RevealItem>
       </div>
       <div {...stylex.props(styles.renderCfpNoticeContentDivItem, styles.renderCfpHeaderDiv2)}>
         <Search xstyle={styles.renderCfpHeaderSearch} aria-hidden="true" />
         <Input
-          aria-label="搜索征稿期刊"
-          placeholder="搜索刊名或 ISSN"
+          aria-label={state.mode === 'journals' ? '搜索征稿期刊' : '搜索征稿公告'}
+          placeholder={state.mode === 'journals' ? '搜索刊名或 ISSN' : '搜索主题、刊名或 ISSN'}
           xstyle={styles.renderCfpHeaderInput}
           value={journalSearch}
           onChange={(event) => setJournalSearch(event.target.value)}
@@ -495,9 +597,9 @@ function renderCfpHeader(state: CfpViewState) {
 }
 
 /** Render the grouped journal directory with its loading and error states. */
-function renderCfpJournalPanel(state: CfpViewState, onOpenReader: () => void) {
+function renderCfpJournalPanel(state: CfpViewState) {
   const {
-    setSelectedCatalogId,
+    selectJournal,
     journalSearch,
     database,
     filteredGroups,
@@ -539,6 +641,18 @@ function renderCfpJournalPanel(state: CfpViewState, onOpenReader: () => void) {
               </Button>
             }
           />
+        ) : state.mode !== 'journals' ? (
+          <CfpDeadlineList
+            key={`${database}:${state.mode}`}
+            rows={state.deadlineRows}
+            selectedKey={state.selectedDeadline?.key}
+            isFollowing={state.mode === 'following'}
+            isSearching={Boolean(journalSearch.trim())}
+            following={state.following}
+            missing={state.missing}
+            onIntent={handleJournalIntent}
+            onSelect={({ journal, key }) => selectJournal(journal.catalogId, key)}
+          />
         ) : (
           <CfpJournalList
             key={`${database}:${Boolean(journalSearch.trim())}`}
@@ -546,10 +660,7 @@ function renderCfpJournalPanel(state: CfpViewState, onOpenReader: () => void) {
             selectedCatalogId={selected?.catalogId}
             isSearching={Boolean(journalSearch.trim())}
             onIntent={handleJournalIntent}
-            onSelect={(catalogId) => {
-              setSelectedCatalogId(catalogId);
-              onOpenReader();
-            }}
+            onSelect={selectJournal}
           />
         )}
       </RevealItem>
@@ -780,10 +891,12 @@ const styles = stylex.create({
     lineHeight: '1.75rem',
     fontWeight: 700,
   },
-  renderCfpHeaderP: {
-    fontSize: '0.75rem',
-    lineHeight: lineHeights.textXs,
-    color: colors.mutedForeground,
+  modeHeader: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '0.375rem',
   },
   renderCfpHeaderDiv: {
     display: 'flex',

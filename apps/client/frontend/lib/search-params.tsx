@@ -93,6 +93,7 @@ export const WORKSPACE_SEARCH_SCHEMA = z.looseObject({
   weekly_q: SEARCH_TEXT,
   cfp_db: SEARCH_TEXT,
   cfp_journal: SEARCH_TEXT,
+  cfp_open: SEARCH_TEXT,
   folder: SEARCH_INTEGER,
   kind: z.enum(FAVORITE_KINDS).optional().catch(undefined),
   article: SEARCH_TEXT,

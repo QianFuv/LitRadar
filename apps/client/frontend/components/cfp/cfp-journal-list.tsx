@@ -116,6 +116,10 @@ export function CfpJournalList({
                     {group.journals.map((journal) => {
                       const isSelected = selectedCatalogId === journal.catalogId;
                       const isCurrent = journal.coverage === 'adapted' && journal.currentCount > 0;
+                      const prefetch =
+                        journal.coverage === 'adapted'
+                          ? () => onIntent?.(journal.catalogId)
+                          : undefined;
                       return (
                         <li {...stylex.props(styles.cfpJournalListUlItem)} key={journal.catalogId}>
                           <button
@@ -126,8 +130,8 @@ export function CfpJournalList({
                             aria-pressed={isSelected}
                             title={journal.title}
                             onClick={() => onSelect(journal.catalogId)}
-                            onPointerEnter={() => onIntent?.(journal.catalogId)}
-                            onFocus={() => onIntent?.(journal.catalogId)}
+                            onPointerEnter={prefetch}
+                            onFocus={prefetch}
                             {...stylex.props(
                               styles.cfpJournalListButton2,
                               isSelected && styles.cfpJournalListButtonSelected,
@@ -313,6 +317,8 @@ const styles = stylex.create({
   },
   cfpJournalListButton2: {
     position: 'relative',
+    contentVisibility: 'auto',
+    containIntrinsicSize: 'auto 64px',
     marginBlock: '0.25rem',
     display: 'flex',
     width: '100%',

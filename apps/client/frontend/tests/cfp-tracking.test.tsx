@@ -1,7 +1,7 @@
 /** Database navigation and unadapted-journal behavior for CFP tracking. */
 
 import type { InfiniteData } from '@tanstack/react-query';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test';
@@ -9,11 +9,12 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/tes
 import { READER_DOCK_MEDIA_QUERY } from '@/lib/use-media-query';
 
 import { CfpTrackingView } from '@/components/cfp/cfp-tracking-view';
+import { cfpFollowId, useCfpFollowing } from '@/components/cfp/cfp-following';
 import { cfpNoticesQuery, type CfpJournalSummary, type CfpNoticePage } from '@/lib/api';
 import { findCfpFixturePage } from '@/tests/fixtures/cfp-pages';
 import { SELECTED_DATABASE_KEY } from '@/lib/api/client';
 import { server } from '@/tests/mocks/server';
-import { renderWithQuery } from '@/tests/render';
+import { readRouterUrl, renderWithQuery } from '@/tests/render';
 
 vi.mock('@/lib/auth-context', () => ({
   useAuth: () => ({ user: { id: 31, username: 'cfp_user', is_admin: false } }),
@@ -203,7 +204,150 @@ async function reusesUnchangedNoticePages(): Promise<void> {
   expect(screen.queryByRole('heading', { name: title })).toBeNull();
 }
 
+/** Exercise an exclusive gate, a missing cutoff and a contradictory date from the same journal. */
+async function navigatesDeadlineAndFollowedCalls() {
+  const user = userEvent.setup();
+  const base = noticePage('issn-1949-3045', false);
+  const original = base.items[0];
+  const selected = {
+    ...original,
+    id: 'proposal',
+    title: 'Proposal gate',
+    entryDeadline: {
+      ...original.entryDeadline!,
+      date: '2026-09-23',
+      stage: 'proposal',
+      isExclusive: true,
+    },
+  };
+  const requests: (string | null)[] = [];
+  server.use(
+    http.get('http://localhost/api/cfp/journals', () =>
+      HttpResponse.json({
+        ...catalog([base.journal], DATABASES[0]),
+        deadlines: [
+          original,
+          { ...original, id: 'unknown', title: 'No date', entryDeadline: null, state: 'undated' },
+          { ...original, id: 'conflict', title: 'Conflict', state: 'uncertain' },
+          selected,
+        ].map((item) => ({ ...item, catalogId: base.journal.catalogId })),
+      }),
+    ),
+    http.get('http://localhost/api/cfp/journals/:catalogId/notices', ({ request }) => {
+      const cursor = new URL(request.url).searchParams.get('cursor');
+      requests.push(cursor);
+      return HttpResponse.json({
+        ...base,
+        items: cursor ? [selected] : [original],
+        page: {
+          total: 2,
+          limit: 1,
+          offset: cursor ? 1 : 0,
+          next_cursor: cursor ? null : 'next',
+          has_more: !cursor,
+        },
+      });
+    }),
+  );
+  await renderCfp();
+  await screen.findByRole('heading', { name: original.title }, { timeout: 3000 });
+  await user.click(screen.getByRole('radio', { name: '截止日' }));
+  const sidebar = within(screen.getByRole('region', { name: '征稿期刊' }));
+  expect(sidebar.getAllByRole('heading', { level: 2 }).map((item) => item.textContent)).toEqual([
+    '7 天内',
+    '90 天后',
+    '未注明截止日',
+    '时间待确认',
+  ]);
+  expect(sidebar.getByRole('button', { name: /提案截止 2026-09-23 前/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await screen.findByRole('heading', { name: selected.title }, { timeout: 3000 });
+  expect(requests).toEqual([null, 'next']);
+  await user.click(screen.getByRole('button', { name: '关注征稿' }));
+  await user.click(screen.getByRole('radio', { name: '关注' }));
+  expect(sidebar.getByRole('button', { name: /Proposal gate/ })).toBeVisible();
+  expect(sidebar.queryByRole('button', { name: /No date/ })).toBeNull();
+  await user.click(screen.getByRole('button', { name: '取消关注征稿' }));
+  expect(sidebar.queryByRole('button', { name: /Proposal gate/ })).toBeNull();
+}
+
+/** Narrow layouts load the directory only until a specific notice is requested. */
+async function defersMobileNoticeRequests() {
+  Object.defineProperty(window, 'matchMedia', { configurable: true, value: originalMatchMedia });
+  const user = userEvent.setup();
+  const requests: string[] = [];
+  server.use(
+    http.get('http://localhost/api/cfp/journals/:catalogId/notices', ({ params }) => {
+      requests.push(String(params.catalogId));
+      return HttpResponse.json(noticePage(String(params.catalogId), false));
+    }),
+  );
+  await renderCfp();
+  const journalButton = await screen.findByRole('button', { name: /IEEE Transactions/ });
+  expect(requests).toEqual([]);
+  await user.click(journalButton);
+  await screen.findByRole('heading', { name: /When Affective Computing/ });
+  expect(requests).toEqual(['issn-1949-3045']);
+}
+
+/** Opening from a paper on a phone goes straight to the journal and consumes the open flag. */
+async function opensJournalLinkOnMobile() {
+  Object.defineProperty(window, 'matchMedia', { configurable: true, value: originalMatchMedia });
+  const { router } = await renderCfp(
+    `?view=cfp-tracking&cfp_db=${DATABASES[0]}&cfp_journal=issn-1949-3045&cfp_open=1`,
+  );
+  const reader = await screen.findByRole('dialog');
+  await within(reader).findByRole('heading', { name: /When Affective Computing/ });
+  expect(readRouterUrl(router)).toContain('cfp_journal=issn-1949-3045');
+  expect(readRouterUrl(router)).not.toContain('cfp_open');
+}
+
+/** Removing a local reference to an expired call needs confirmation. */
+async function confirmsMissingCallCleanup() {
+  const user = userEvent.setup();
+  const { result } = renderHook(() => useCfpFollowing(31, DATABASES[0]));
+  const key = cfpFollowId('journal', 'removed');
+  act(() => {
+    result.current.update([key], true);
+  });
+  await renderCfp();
+  await screen.findByRole('heading', { name: /When Affective Computing/ });
+  await user.click(screen.getByRole('radio', { name: '关注' }));
+  await user.click(screen.getByRole('button', { name: /清理已结束或移除的关注/ }));
+  expect(result.current.ids.has(key)).toBe(true);
+  await user.click(await screen.findByRole('button', { name: '移除关注' }));
+  expect(result.current.ids.has(key)).toBe(false);
+}
+
+/** Verify local follows never leak into another database or signed-in account. */
+function isolatesFollowedCalls() {
+  const { result, rerender } = renderHook(({ database, id }) => useCfpFollowing(id, database), {
+    initialProps: { database: DATABASES[0], id: 31 },
+  });
+  const key = cfpFollowId('journal', 'notice');
+  act(() => {
+    result.current.update([key], true);
+  });
+  expect(result.current.ids.has(key)).toBe(true);
+  rerender({ database: DATABASES[1], id: 31 });
+  expect(result.current.ids.size).toBe(0);
+  rerender({ database: DATABASES[0], id: 32 });
+  expect(result.current.ids.size).toBe(0);
+  rerender({ database: DATABASES[0], id: 31 });
+  expect(result.current.ids.has(key)).toBe(true);
+}
+
 describe('CFP tracking', () => {
+  test(
+    'opens a later page by gate and follows only the selected call',
+    navigatesDeadlineAndFollowedCalls,
+  );
+  test('defers notice requests until the reader opens on phones', defersMobileNoticeRequests);
+  test('opens an article link in the mobile reading sheet once', opensJournalLinkOnMobile);
+  test('removes expired follows only after confirmation', confirmsMissingCallCleanup);
+  test('keeps local follows private to each account and database', isolatesFollowedCalls);
   test('reuses notice pages while searching journals', reusesUnchangedNoticePages);
   test('defaults to current calls and alphabetizes independently expandable groups', async () => {
     const user = userEvent.setup();

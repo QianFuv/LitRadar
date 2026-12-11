@@ -1,6 +1,12 @@
 /** Source-language notice presentation with separate reading and timeline regions. */
 
-import { CalendarDays, ChevronDown, ExternalLink } from '@/components/ui/animated-icons';
+import {
+  Bookmark,
+  BookmarkCheck,
+  CalendarDays,
+  ChevronDown,
+  ExternalLink,
+} from '@/components/ui/animated-icons';
 
 import { Collapsible as CollapsiblePrimitive } from '@animate-ui/react/primitives/base-ui/collapsible';
 
@@ -129,8 +135,17 @@ function CfpOriginalText({ label, text }: { label: string; text: string }) {
 }
 
 /** Render the original title, distinct text sections and server-owned submission timeline. */
-export function CfpNoticeCard({ notice }: { notice: CfpNoticeView }) {
+export function CfpNoticeCard({
+  notice,
+  isFollowing,
+  onFollow,
+}: {
+  notice: CfpNoticeView;
+  isFollowing: boolean;
+  onFollow: (value: boolean) => void;
+}) {
   const hasOriginalText = Boolean(notice.scope || notice.requirements);
+  const FollowIcon = isFollowing ? BookmarkCheck : Bookmark;
 
   return (
     <article data-slot="cfp-notice" {...stylex.props(styles.cfpNotice)}>
@@ -143,6 +158,20 @@ export function CfpNoticeCard({ notice }: { notice: CfpNoticeView }) {
             <span {...stylex.props(styles.cfpNoticeCardSpan)} aria-hidden="true" />
             {STATE_LABELS[notice.state]}
           </Badge>
+          {(isFollowing || (notice.state !== 'closed' && notice.state !== 'historical')) && (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-pressed={isFollowing}
+              aria-label={isFollowing ? '取消关注征稿' : '关注征稿'}
+              title="仅保存在本机当前账号和数据库中"
+              xstyle={[styles.follow, isFollowing && styles.following]}
+              onClick={() => onFollow(!isFollowing)}
+            >
+              <FollowIcon aria-hidden="true" xstyle={styles.cfpTimelineCalendarDays} />
+              {isFollowing ? '已关注' : '关注'}
+            </Button>
+          )}
         </div>
         <h3 {...stylex.props(styles.cfpNoticeCardHeaderItem, styles.cfpNoticeCardH3)}>
           {notice.title}
@@ -208,6 +237,14 @@ export function CfpNoticeCard({ notice }: { notice: CfpNoticeView }) {
 }
 
 const styles = stylex.create({
+  follow: {
+    marginInlineStart: 'auto',
+    fontSize: '0.75rem',
+  },
+  following: {
+    color: colors.infoForeground,
+    backgroundColor: colors.info,
+  },
   stateBadge: {
     height: '1.5rem',
     paddingInline: '0.625rem',

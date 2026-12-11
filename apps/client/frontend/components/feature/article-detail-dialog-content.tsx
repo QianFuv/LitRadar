@@ -543,6 +543,20 @@ function renderArticleDetailBody(
       </section>
 
       {renderArticleMetadata(article, state.journal)}
+      {state.journal?.catalog_id && (
+        <Link
+          to="/"
+          search={{
+            view: 'cfp-tracking',
+            cfp_db: state.dbName,
+            cfp_journal: state.journal.catalog_id,
+            cfp_open: '1',
+          }}
+          {...stylex.props(styles.journalCalls)}
+        >
+          查看本刊征稿 →
+        </Link>
+      )}
       <RelatedArticles
         article={article}
         dbName={state.dbName}
@@ -1287,6 +1301,13 @@ const styles = stylex.create({
   copyIcon: {
     width: '0.875rem',
     height: '0.875rem',
+  },
+  journalCalls: {
+    display: 'inline-flex',
+    marginTop: '1rem',
+    color: colors.infoForeground,
+    fontSize: '13px',
+    paddingBlock: '0.5rem',
   },
   articleDetailDialogContentDialogContent: {
     display: 'flex',
