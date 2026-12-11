@@ -169,7 +169,7 @@ huma 在调用业务 handler 之前解码并按 OpenAPI schema 校验 typed path
 | `GET` | `/api/cfp/journals`                      | 维护期刊目录、来源覆盖与新鲜度 |
 | `GET` | `/api/cfp/journals/{catalog_id}/notices` | 单个期刊的征稿原文游标页       |
 
-`GET /api/cfp/journals?db=NAME&q=TEXT` 返回完整维护期刊目录，包括尚无文章的期刊，以及后端计算的来源覆盖、数量和新鲜度，不含征稿正文。
+`GET /api/cfp/journals?db=NAME&q=TEXT` 返回完整维护期刊目录，包括尚无文章的期刊，以及后端计算的来源覆盖、数量和新鲜度，不含征稿正文。可选的 `deadlines` 列出符合检索条件且未归档的公告，包含期刊与公告标识、标题、状态、首次投稿门槛日期和时区。日期或时区可以缺失。
 
 `GET /api/cfp/journals/{catalog_id}/notices?db=NAME&include_closed=false&limit=50` 返回征稿原文、服务端计算的状态和首次投稿截止日期。`limit` 最大为 200；`catalog_id` 是不透明的维护目录身份或显式历史别名，`db` 是必填的元数据目录数据库文件名。有效但尚未适配的成员返回空的 `200` 响应，不存在的目录或成员返回 `404`。
 
@@ -249,6 +249,16 @@ CNKI 会话按 LitRadar 用户隔离；状态接口只返回安全元数据，�
 - `409`：`Active access token limit of 50 reached; revoke a token before creating another`
 
 第一方设置界面用 `Array.from(rawName).length` 计算原始名称的 Unicode code points，并有意省略原生 HTML `maxlength`，因为后者按 UTF-16 code units 计数；服务端仍是所有客户端的权威校验方。已有超过 50 个 active personal tokens 的账号不会被迁移或删除，仍可列出、使用和撤销现有令牌，但必须降到 50 以下才能创建新令牌。
+
+### 阅读状态与今日雷达
+
+以下操作要求登录。文章 ID 在 JSON 中使用十进制字符串，跨库引用由 `db_name` 与 `article_id` 共同标识。
+
+- `GET /api/reading/basket` 按最近暂存时间返回当前账号的跨库引用和标记。
+- `POST /api/reading/check` 接受 `db_name` 和至多 500 个 `article_ids`，仅返回有标记的记录。
+- `PUT /api/reading` 接受单个引用和 `is_read`、`is_saved` 中至少一项。响应包含合并后的两个标记。
+- `POST /api/reading/export` 接受 1 至 500 个 `articles` 引用和 `format`（`bibtex`、`ris` 或 `endnote`），按提交顺序下载，不改变收藏与暂存。
+- `GET /api/tracking/recommendations` 返回最近 20 个非空的本人推荐批次，区分自动和手动来源。旧批次可能没有综述。写入篇数与外部推送结果分别展示，`unknown` 表示投递结果待确认。读取时不调用模型或触发投递。
 
 ### 收藏与追踪
 
