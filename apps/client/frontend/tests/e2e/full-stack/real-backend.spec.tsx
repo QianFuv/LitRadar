@@ -58,6 +58,13 @@ async function cfpBackendRefreshTest({ page }: { page: Page }): Promise<void> {
     '/api/cfp/journals/full-stack-journal/notices?db=full-stack.sqlite',
   );
   const payload = await after.json();
+  await page.getByRole('radio', { name: '截止日' }).click();
+  await page.getByRole('button', { name: '关注征稿', exact: true }).first().click();
+  await page.reload();
+  await page.getByRole('radio', { name: '关注', exact: true }).click();
+  await expect(
+    page.getByText('Updated original CFP after backend refresh', { exact: true }).first(),
+  ).toBeVisible();
   expect(payload.journal.refreshStatus).toBe('success');
   expect(payload.items[0].scope).toContain('New original research scope from the HTTP source.');
 }
@@ -503,6 +510,9 @@ async function journalRatingJourney({ page }: { page: Page }): Promise<void> {
   await page.keyboard.press('Escape');
   await expect(ratingList).toHaveCount(0);
   await expect(page.getByText('未找到文章。', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '撤销上一次筛选' }).click();
+  await expect(results.getByText(ARTICLE_TITLE, { exact: true }).first()).toBeVisible();
+  await expect(ratingPill).toHaveAccessibleName('期刊评级：已选 3 项');
   await page.getByRole('button', { name: '清除筛选', exact: true }).click();
   await expect(results.getByText(ARTICLE_TITLE, { exact: true }).first()).toBeVisible();
   await expect(
@@ -512,7 +522,49 @@ async function journalRatingJourney({ page }: { page: Page }): Promise<void> {
   expect(new URL(page.url()).searchParams.has('fms_rating')).toBe(false);
 }
 
+/** Persist a pair on a phone and reopen the account's comparison on a wide screen. */
+async function readingJourney({ page }: { page: Page }): Promise<void> {
+  await login(page, MEMBER_USERNAME, MEMBER_PASSWORD);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const save = page.getByRole('button', { name: '暂存', exact: true });
+  await expect(save).toHaveCount(2);
+  await save.first().click();
+  await expect(page.getByRole('button', { name: '已暂存 1 篇' })).toBeVisible();
+  await save.first().click();
+  await expect(page.getByRole('button', { name: '已暂存 2 篇' })).toBeVisible();
+  await page.screenshot({ path: '../../../output/ui/reading-phone.png', animations: 'disabled' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/?view=radar');
+  await page.getByRole('radio', { name: '暂存 2' }).click();
+  await expect(page.getByText(ARTICLE_TITLE, { exact: true }).first()).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: '阅读台' }).getByRole('article').first(),
+  ).toBeVisible();
+  await page.screenshot({ path: '../../../output/ui/radar-basket.png', animations: 'disabled' });
+  await page.getByRole('button', { name: '已暂存 2 篇' }).click();
+  const basket = page.getByRole('dialog', { name: /暂存篮/ });
+  await basket.getByRole('button', { name: '全选' }).click();
+  await basket.getByRole('button', { name: '对比 2 篇' }).click();
+  await expect(basket.getByText(ARTICLE_TITLE, { exact: true })).toBeVisible();
+  await expect(basket.getByText(SECOND_RATED_ARTICLE_TITLE, { exact: true })).toBeVisible();
+  await expect(basket.getByText('摘要原文', { exact: true })).toHaveCount(2);
+  await expect(basket.getByText('正在读取期刊…')).toHaveCount(0);
+  await basket.screenshot({
+    path: '../../../output/ui/reading-comparison.png',
+    animations: 'disabled',
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect
+    .poll(() => basket.evaluate((node) => node.scrollWidth - node.clientWidth))
+    .toBeLessThanOrEqual(1);
+  await basket.screenshot({
+    path: '../../../output/ui/reading-comparison-phone.png',
+    animations: 'disabled',
+  });
+}
+
 test('filters journal ratings with real database intersections and reset', journalRatingJourney);
+test('opens a saved pair in the radar and compares their original metadata', readingJourney);
 test('searches and persists a favorite through the real backend', searchAndFavoriteJourney);
 test('persists administrator mutations through the real backend', administratorMutationJourney);
 test('enforces authenticated and administrator route boundaries', protectedRouteJourney);

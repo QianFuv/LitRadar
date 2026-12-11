@@ -180,6 +180,14 @@ async function serveBootstrapApi(route: Route): Promise<void> {
  * @param requestUrl - Parsed original URL.
  */
 async function serveTrackingMetadata(route: Route, requestUrl: URL): Promise<boolean> {
+  if (
+    ['/api/reading/basket', '/api/reading/check', '/api/tracking/recommendations'].includes(
+      requestUrl.pathname,
+    )
+  ) {
+    await fulfillJson(route, []);
+    return true;
+  }
   const pathname = requestUrl.pathname;
   if (pathname === '/api/auth/me') {
     await fulfillJson(route, {
@@ -1024,7 +1032,7 @@ async function verifiesDesktopNavigation(
 ): Promise<{ currentNavigationLink: Locator; trigger: Locator }> {
   const pageNavigation = page.getByRole('navigation', { name: '页面导航' });
   const currentNavigationLink = pageNavigation.getByRole('link', { name: '文献检索' });
-  await expect(pageNavigation.getByRole('link')).toHaveCount(5);
+  await expect(pageNavigation.getByRole('link')).toHaveCount(6);
   await expect(currentNavigationLink).toHaveAttribute('aria-current', 'page');
   await expect(pageNavigation.getByRole('link', { name: '我的收藏' })).toHaveAttribute(
     'title',
@@ -1173,7 +1181,7 @@ async function verifiesMobileNavigation(page: Page): Promise<void> {
   });
 
   const mobileNavigation = page.locator('nav[aria-label="页面导航"]:visible');
-  await expect(mobileNavigation.getByRole('link')).toHaveCount(5);
+  await expect(mobileNavigation.getByRole('link')).toHaveCount(6);
   await expect(mobileNavigation.getByRole('link', { name: '文献检索' })).toHaveAttribute(
     'aria-current',
     'page',
@@ -1882,7 +1890,7 @@ async function interfacePolishControlsTest({ page }: { page: Page }): Promise<vo
   await expectComfortableTarget(clear, 44);
   await expectComfortableTarget(submit, 44);
   await expectComfortableTarget(page.getByRole('button', { name: '高级检索' }), 44);
-  await expectComfortableTarget(page.getByRole('combobox', { name: /^领域/ }), 44);
+  await expectComfortableTarget(page.getByRole('button', { name: /^筛选（/ }), 44);
   await expectComfortableTarget(page.getByRole('combobox', { name: '检索数据库' }), 44);
 
   const card = page
@@ -1906,10 +1914,11 @@ async function interfacePolishControlsTest({ page }: { page: Page }): Promise<vo
   await expect(articleActions.getByRole('link', { name: '查看摘要页' })).toBeVisible();
   await expect(articleActions.getByRole('link', { name: '获取全文' })).toBeVisible();
   await expect(articleActions.getByRole('button', { name: '复制信息' })).toBeVisible();
-  await expect(articleActions.getByRole('button', { name: '收藏', exact: true })).toBeVisible();
+  const footer = dialog.getByRole('group', { name: '连续阅读' });
+  await expect(footer.getByRole('button', { name: '收藏', exact: true })).toBeVisible();
   await expect(articleActions.getByRole('link', { name: '查看关系图' })).toBeVisible();
   const actionControls = articleActions.locator('button, a');
-  await expect(actionControls).toHaveCount(5);
+  await expect(actionControls).toHaveCount(4);
   for (const control of await actionControls.all()) {
     await expectComfortableTarget(control, 44);
     await expect.poll(() => control.innerText()).toBe('');
@@ -2154,8 +2163,16 @@ async function independentListScrollTest(
     const results = page.locator('#results-scroll-container');
     const resultsScroll = await results.evaluate((element) => element.scrollTop);
     const navigation = page.locator('nav[aria-label="页面导航"]:visible');
-    await expect(navigation.getByRole('link')).toHaveText(['检索', '收藏', '周报', '征稿', '关系']);
+    await expect(navigation.getByRole('link')).toHaveText([
+      '检索',
+      '雷达',
+      '收藏',
+      '周报',
+      '征稿',
+      '关系',
+    ]);
     const navigationBefore = await navigation.boundingBox();
+    if (width < 640 && href === '/') await page.getByRole('button', { name: /^筛选（/ }).click();
     await page.getByRole('combobox', { name: openLabel }).click();
     const list = page.locator(`${listSelector}:visible`);
     const lastEntry = list.getByText(lastLabel, { exact: true });
@@ -2289,6 +2306,7 @@ async function journalRatingBrowserTest({ page }: { page: Page }): Promise<void>
     animations: 'disabled',
   });
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: /^筛选（/ }).click();
   await ratingPill.click();
   await expect(ratingList.getByRole('option', { name: 'ABS 4*', exact: true })).toHaveAttribute(
     'aria-selected',
@@ -2411,18 +2429,91 @@ async function pinnedFilterHeaderTest({ page }: { page: Page }): Promise<void> {
     expect(Math.abs(headerAfter!.y - headerBefore!.y)).toBeLessThanOrEqual(1);
     expect(Math.round(scrollBounds!.y - (headerAfter!.y + headerAfter!.height))).toBe(0);
     await expect(header.getByRole('combobox', { name: '检索数据库' })).toBeInViewport();
-    await expect(header.getByRole('combobox', { name: /^领域：/ })).toBeAttached();
+    if (width < 640) await expect(header.getByRole('button', { name: '筛选（1）' })).toBeVisible();
+    else await expect(header.getByRole('combobox', { name: /^领域：/ })).toBeAttached();
     await page.screenshot({ path: test.info().outputPath(`pinned-filters-${width}.png`) });
   }
 }
 
 test('keeps the filter header pinned above scrolling results', pinnedFilterHeaderTest);
 
+test('bounds and restores the search split without changing the narrow layout', async ({
+  page,
+}) => {
+  await page.route('**/api/**', serveTrackingApi);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/?q=graph');
+  const divider = page.getByRole('separator', { name: '调整检索结果宽度' });
+  const list = page.locator('[data-slot="workspace-list"]');
+  await expect(divider).toBeVisible();
+  const width = () => list.evaluate((element) => element.getBoundingClientRect().width);
+  const original = await width();
+  await divider.press('ArrowLeft');
+  await expect.poll(width).toBeLessThan(original - 14);
+  const box = await divider.boundingBox();
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + 60);
+  await page.mouse.down();
+  await page.mouse.move(100, 200, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(width).toBeCloseTo(729.6, 0);
+  await page.reload();
+  await expect(divider).toBeVisible();
+  await expect.poll(width).toBeCloseTo(729.6, 0);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(divider).toHaveCount(0);
+  await expect.poll(async () => Math.abs((await width()) - 729.6)).toBeLessThan(1);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await divider.press('Enter');
+  await expect.poll(width).toBeCloseTo(original, 0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(divider).toHaveCount(0);
+  await expect.poll(width).toBe(390);
+});
+
+test('jumps to a late match and reads across mobile result pages', async ({ page }) => {
+  await page.route('**/api/**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname !== '/api/articles') return serveTrackingApi(route);
+    const index = url.searchParams.has('cursor') ? 2 : 1;
+    await fulfillJson(route, {
+      items: [
+        {
+          article_id: hashedId(8100 + index),
+          journal_id: '9223361829786300001',
+          journal_title: 'Journal of Reproducible Literature',
+          title: 'Reading sample ' + index,
+          authors: ['Browser Fixture'],
+          date: '2026-07-15',
+          abstract: 'Background and context. '.repeat(170) + 'needle in a long abstract.',
+        },
+      ],
+      page: {
+        total: 2,
+        limit: 1,
+        offset: index - 1,
+        next_cursor: index === 1 ? 'second' : null,
+        has_more: index === 1,
+      },
+    });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?q=needle');
+  const excerpt = page.locator('[data-match-excerpt]').first();
+  await expect(excerpt).toContainText('needle');
+  await excerpt.click();
+  const dialog = page.getByRole('dialog', { name: /Reading sample/ });
+  await expect(dialog.locator('[data-abstract] [data-slot="search-highlight"]')).toBeInViewport();
+  await dialog.getByRole('button', { name: '下一篇' }).click();
+  await expect(dialog).toHaveAccessibleName(/Reading sample 2/);
+  await dialog.getByRole('button', { name: '上一篇' }).click();
+  await expect(dialog).toHaveAccessibleName(/Reading sample 1/);
+});
+
 /** Verify a vertical mouse wheel glides the overflowing one-line filter row sideways. */
 async function filterRowWheelScrollTest({ page }: { page: Page }): Promise<void> {
   await page.route('**/api/**', serveTrackingApi);
-  await page.setViewportSize({ width: 600, height: 844 });
-  await page.goto('/?q=graph&area=Economics');
+  await page.setViewportSize({ width: 640, height: 844 });
+  await page.goto('/?q=graph&area=Economics%20and%20Information%20Systems&abs_rating=4');
   const row = page.getByRole('group', { name: '筛选条件' }).locator('[data-slot="scroll-fade"]');
   await expect(row.getByRole('combobox', { name: /^领域：/ })).toBeVisible();
   const overflow = await row.evaluate((element) => element.scrollWidth - element.clientWidth);
@@ -2460,6 +2551,7 @@ async function mobileSidebarScrollTest({ page }: { page: Page }): Promise<void> 
   await page.route('**/api/**', serveLongSidebarApi);
   await page.setViewportSize({ width: 616, height: 751 });
   await page.goto('/?q=graph');
+  await page.getByRole('button', { name: /^筛选（/ }).click();
   const trigger = page.getByRole('combobox', { name: '领域', exact: true });
   await trigger.click();
   const drawer = page.getByRole('dialog', { name: '领域' });
@@ -3104,10 +3196,10 @@ async function relationGraphTest({ page }: { page: Page }): Promise<void> {
   await page.getByRole('button', { name: /^收起相关文章：关系文章 .+\.1$/ }).click();
   await expect(page.getByRole('button', { name: /^相关文章：/ })).toHaveCount(3);
 
-  await page.getByRole('radio', { name: '列表' }).click();
-  await expect(page.getByRole('list', { name: '关系节点列表' }).getByRole('listitem')).toHaveCount(
-    4,
-  );
+  await page.getByRole('radio', { name: '三维' }).click();
+  const years = page.getByRole('region', { name: '按发表年份分层的三维关系图' });
+  await expect(years.locator('[data-relation-year-node]')).toHaveCount(4);
+  await years.getByRole('button', { name: /旋转视角/ }).press('ArrowRight');
   await expect(canvas).toHaveCount(0);
 
   await page.goto('/?view=relations');
@@ -3187,7 +3279,7 @@ test.describe('mobile relation graph', () => {
 
     for (const control of [
       page.getByRole('radio', { name: '网络' }),
-      page.getByRole('radio', { name: '列表' }),
+      page.getByRole('radio', { name: '三维' }),
       page.getByRole('button', { name: '重新排列' }),
       page.getByRole('button', { name: '适应窗口' }),
     ]) {
@@ -4311,7 +4403,7 @@ async function cfpTrackingPageTest({ page }: { page: Page }): Promise<void> {
     page.getByRole('heading', { name: /When Affective Computing Meets Multimodal/ }),
   ).toBeVisible();
   const navigation = page.getByRole('navigation', { name: '页面导航' });
-  await expect(navigation.getByRole('link')).toHaveCount(5);
+  await expect(navigation.getByRole('link')).toHaveCount(6);
   const searchBox = await navigation.getByRole('link', { name: '文献检索' }).boundingBox();
   const cfpBox = await navigation
     .getByRole('link', { name: '征稿追踪', exact: true })
@@ -4768,6 +4860,7 @@ function articleTriggerName(title: string): RegExp {
 /** Main pages and overlays checked with axe; each waits for the element that proves it rendered. */
 const ACCESSIBILITY_PAGES = [
   { name: 'search', url: '/?q=graph', ready: 'main', serveApi: serveTrackingApi },
+  { name: 'radar', url: '/?view=radar', ready: 'main', serveApi: serveTrackingApi },
   { name: 'favorites', url: '/?view=favorites', ready: 'main', serveApi: serveTrackingApi },
   {
     name: 'weekly updates',
