@@ -6,10 +6,8 @@
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  List,
+  Layers,
   Maximize,
-  Minus,
-  Plus,
   RotateCcw,
   Search,
   Share2,
@@ -26,6 +24,8 @@ import { ReaderPlaceholder } from '@/components/feature/reader-placeholder';
 import { useFavoriteChecks } from '@/components/feature/use-favorite-checks';
 import { WorkspaceShell } from '@/components/feature/workspace-shell';
 import { RelationCanvas } from '@/components/relations/relation-canvas';
+import { RelationYears } from '@/components/relations/relation-years';
+import { sharedTitleWords } from '@/components/relations/year-projection';
 import { RelationGraphFavoriteControls } from '@/components/relations/relation-graph-favorite-controls';
 import { Button } from '@/components/ui/button';
 import { HoverHighlightGroup, hoverHighlightItemProps } from '@/components/ui/hover-highlight';
@@ -51,7 +51,6 @@ import {
   collapseRelationNode,
   createRelationGraph,
   expandRelationNode,
-  listRelationNodes,
   normalizeRelationGraph,
   readStoredRelationGraph,
   relationPathContext,
@@ -75,7 +74,7 @@ const RELATED_STALE_TIME_MS = 10 * 60 * 1000;
 /** Candidate center articles listed for one picker search. */
 const RELATION_PICKER_LIMIT = 8;
 
-type RelationViewMode = 'graph' | 'list';
+type RelationViewMode = 'graph' | 'years';
 
 /**
  * Render the relation workspace, restoring the session's last graph when no article is chosen
@@ -371,6 +370,7 @@ function RelationExplorer({
 
   const focusBranch = useCallback(
     (nodeIds: string[]) => {
+      if (viewMode !== 'graph') return;
       window.requestAnimationFrame(() =>
         window.requestAnimationFrame(() => {
           void fitView({
@@ -382,7 +382,7 @@ function RelationExplorer({
         }),
       );
     },
-    [fitView],
+    [fitView, viewMode],
   );
 
   const expand = useCallback(
@@ -470,7 +470,13 @@ function RelationExplorer({
   }, [currentGraph, focusBranch]);
 
   const root = currentGraph?.nodes[currentGraph.rootId]?.article;
-  const selectedArticle = (selectedId && currentGraph?.nodes[selectedId]?.article) || root;
+  const selected = selectedId ? currentGraph?.nodes[selectedId] : undefined;
+  const selectedArticle = selected?.article ?? root;
+  const parent = selected?.parentId ? currentGraph?.nodes[selected.parentId]?.article : undefined;
+  const words = useMemo(
+    () => (selectedArticle && parent ? sharedTitleWords(parent, selectedArticle) : []),
+    [selectedArticle, parent],
+  );
   const nodeCount = currentGraph ? Object.keys(currentGraph.nodes).length : 0;
 
   const header = (
@@ -479,7 +485,7 @@ function RelationExplorer({
         isSubtitleReady={Boolean(root) || initialQuery.isError}
         subtitle={
           root
-            ? `以「${getArticleDisplayTitle(root)}」为中心 · ${nodeCount} 篇`
+            ? `${nodeCount} 篇 · 文本相关，非引用关系 · ${words.length ? '与上级标题共有 ' + words.join(' · ') : getArticleDisplayTitle(root)}`
             : '正在读取中心文章…'
         }
       >
@@ -492,7 +498,7 @@ function RelationExplorer({
           {(
             [
               ['graph', '网络', Share2],
-              ['list', '列表', List],
+              ['years', '三维', Layers],
             ] as const
           ).map(([mode, label, Icon]) => (
             <ToggleGroupItem key={mode} value={mode} xstyle={styles.headerToggleGroupItem}>
@@ -582,11 +588,12 @@ function RelationExplorer({
     );
   } else {
     body = (
-      <RelationList
+      <RelationYears
         graph={currentGraph}
         selectedId={selectedId}
         loadingIds={loadingIds}
-        onSelect={select}
+        onSelect={setSelectedId}
+        onRead={select}
         onToggle={toggle}
       />
     );
@@ -642,91 +649,10 @@ function RelationExplorer({
   );
 }
 
-/**
- * Render the graph as an indented list for keyboard, screen-reader, and narrow-screen use.
- *
- * @param props - Graph, selection, loading state, and callbacks.
- * @returns Indented node list.
- */
-function RelationList({
-  graph,
-  selectedId,
-  loadingIds,
-  onSelect,
-  onToggle,
-}: {
-  graph: RelationGraph;
-  selectedId: string | null;
-  loadingIds: ReadonlySet<string>;
-  onSelect: (nodeId: string) => void;
-  onToggle: (nodeId: string) => void;
-}) {
-  const nodes = useMemo(() => listRelationNodes(graph), [graph]);
-  return (
-    <HoverHighlightGroup xstyle={styles.relationListGroup}>
-      <ul aria-label="关系节点列表" {...stylex.props(styles.relationListUl)}>
-        {nodes.map((node) => {
-          const title = getArticleDisplayTitle(node.article);
-          const isExpanded = graph.expandedIds.includes(node.id);
-          const isLoading = loadingIds.has(node.id);
-          return (
-            <li
-              key={node.id}
-              {...stylex.props(styles.relationListLi, styles.indent(`${16 + node.depth * 22}px`))}
-            >
-              <button
-                type="button"
-                aria-label={`${isExpanded ? '收起' : '展开'}相关文章：${title}`}
-                aria-expanded={isExpanded}
-                disabled={isLoading}
-                {...stylex.props(styles.relationListButton)}
-                onClick={() => onToggle(node.id)}
-              >
-                {isLoading ? (
-                  <Loader2 xstyle={styles.relationListLoader2} aria-hidden="true" />
-                ) : isExpanded ? (
-                  <Minus xstyle={styles.headerIcon} aria-hidden="true" />
-                ) : (
-                  <Plus xstyle={styles.headerIcon} aria-hidden="true" />
-                )}
-              </button>
-              <button
-                type="button"
-                aria-pressed={node.id === selectedId}
-                {...hoverHighlightItemProps}
-                {...stylex.props(
-                  styles.relationListButton2,
-                  node.id === selectedId && styles.relationListButtonSelectedId,
-                )}
-                onClick={() => onSelect(node.id)}
-              >
-                <span
-                  {...stylex.props(
-                    styles.relationListSpan,
-                    node.depth === 0 ? styles.relationListSpanRoot : styles.relationListSpanChild,
-                  )}
-                >
-                  {title}
-                </span>
-                <span {...stylex.props(styles.relationListSpan2)}>
-                  {[node.article.journal_title, node.article.date].filter(Boolean).join(' · ')}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </HoverHighlightGroup>
-  );
-}
-
 const styles = stylex.create({
   statusOutput: {
     display: 'block',
   },
-  indent: (paddingLeft: string) => ({
-    paddingLeft,
-  }),
   relationPickerDiv: {
     marginInline: 'auto',
     width: '100%',
@@ -939,114 +865,5 @@ const styles = stylex.create({
     animationDuration: '1s',
     animationTimingFunction: 'linear',
     animationIterationCount: 'infinite',
-  },
-  relationListGroup: {
-    display: 'flex',
-    minHeight: '0px',
-    flex: '1',
-    flexDirection: 'column',
-  },
-  relationListUl: {
-    minHeight: '0px',
-    flex: '1',
-    overflowY: 'auto',
-    paddingBlock: '0.5rem',
-  },
-  relationListLi: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: '0.25rem',
-    paddingRight: '1rem',
-  },
-  relationListButton: {
-    marginTop: '0.5rem',
-    display: 'flex',
-    width: '1.5rem',
-    height: '1.5rem',
-    flexShrink: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 'calc(infinity * 1px)',
-    borderStyle: 'solid',
-    borderWidth: '1px',
-    color: {
-      default: colors.mutedForeground,
-      ':hover': {
-        default: null,
-        '@media (hover: hover)': colors.foreground,
-      },
-    },
-    transitionProperty:
-      'color, background-color, border-color, outline-color, text-decoration-color, fill, stroke',
-    transitionTimingFunction: 'cubic-bezier(0.25, 0.1, 0.25, 1)',
-    transitionDuration: '200ms',
-    outlineStyle: 'none',
-    boxShadow: {
-      default: null,
-      ':focus-visible': `0 0 0 2px ${colors.ring}`,
-    },
-  },
-  relationListLoader2: {
-    width: '0.875rem',
-    height: '0.875rem',
-    animationName: animations.spin,
-    animationDuration: '1s',
-    animationTimingFunction: 'linear',
-    animationIterationCount: 'infinite',
-  },
-  relationListButton2: {
-    minWidth: '0px',
-    flex: '1',
-    borderRadius: '6px',
-    paddingInline: '0.5rem',
-    paddingBlock: '0.375rem',
-    textAlign: 'left',
-    transitionProperty: 'color, border-color, outline-color, text-decoration-color, fill, stroke',
-    transitionTimingFunction: 'cubic-bezier(0.25, 0.1, 0.25, 1)',
-    transitionDuration: '200ms',
-    outlineStyle: 'none',
-    backgroundColor: {
-      default: null,
-      ':hover': {
-        default: null,
-        '@media (hover: hover)': colors.accent,
-      },
-    },
-    boxShadow: {
-      default: null,
-      ':focus-visible': `0 0 0 2px ${colors.ring}`,
-    },
-  },
-  relationListButtonSelectedId: {
-    backgroundColor: {
-      default: colors.accent,
-      ':hover': {
-        default: null,
-        '@media (hover: hover)': colors.accent,
-      },
-    },
-  },
-  relationListSpan: {
-    overflow: 'hidden',
-    display: '-webkit-box',
-    WebkitBoxOrient: 'vertical',
-    WebkitLineClamp: 2,
-    fontSize: '13px',
-    lineHeight: 1.5,
-  },
-  relationListSpanRoot: {
-    fontWeight: 700,
-  },
-  relationListSpanChild: {
-    fontWeight: 500,
-  },
-  relationListSpan2: {
-    marginTop: '0.125rem',
-    display: 'block',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    fontSize: '11px',
-    color: colors.mutedForeground,
   },
 });
