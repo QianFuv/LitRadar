@@ -43,7 +43,7 @@ func TestCfpCatalogRetainsPerJournalCapabilities(t *testing.T) {
 		if failure != nil {
 			t.Fatal(failure)
 		}
-		expected := cfpSummary(entry, snapshot, now, now)
+		expected := cfpSummary(entry, snapshot, now, now, nil)
 		hasItem := false
 		for _, item := range result.Items {
 			if item.CatalogID == entry.CatalogID {

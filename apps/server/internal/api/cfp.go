@@ -90,6 +90,16 @@ type cfpCatalogResponse struct {
 	EvaluatedAt int64               `json:"evaluatedAt" nullable:"false" format:"int64"`
 	Summary     cfpCatalogSummary   `json:"summary" nullable:"false"`
 	Items       []cfpJournalSummary `json:"items" nullable:"false"`
+	Deadlines   []cfpDeadline       `json:"deadlines,omitempty" required:"false" nullable:"false" doc:"Current calls from matching journals, including calls without a known deadline."`
+}
+
+type cfpDeadline struct {
+	CatalogID     string       `json:"catalogId" nullable:"false"`
+	ID            string       `json:"id" nullable:"false"`
+	Title         string       `json:"title" nullable:"false"`
+	State         domain.State `json:"state" nullable:"false" enum:"open,upcoming,invitation_only,undated,uncertain"`
+	EntryDeadline *domain.Date `json:"entryDeadline" required:"false" nullable:"false" allowNull:"true"`
+	TimeZone      *string      `json:"timeZone" required:"false" nullable:"true"`
 }
 
 // NoticeWire retains notice fields without promoting its standalone JSON encoder.
@@ -183,25 +193,31 @@ func cfpFindIndexedSnapshot(entry sources.JournalCatalogEntry, indexed map[strin
 }
 
 // cfpSummary projects catalog identity before optional snapshot and refresh metadata.
-func cfpSummary(entry sources.JournalCatalogEntry, snapshot *storage.JournalSnapshot, evaluatedAt, now int64) cfpJournalSummary {
+func cfpSummary(entry sources.JournalCatalogEntry, snapshot *storage.JournalSnapshot, evaluatedAt, now int64, deadlines *[]cfpDeadline) cfpJournalSummary {
 	result := cfpJournalSummary{CatalogID: entry.CatalogID, CatalogAliases: entry.CatalogAliases, AllIssns: entry.AllIssns, TitleAliases: entry.TitleAliases, Title: entry.Title, Area: entry.Area, Coverage: "unadapted", RefreshStatus: "unadapted", StateCounts: cfpStateCounts{}}
 	if snapshot == nil {
 		return result
 	}
 	result.Coverage, result.CheckedOn, result.SourceURL, result.SourceStatement = "adapted", &snapshot.CheckedOn, snapshot.SourceURL, snapshot.SourceStatement
 	result.NoticeCount = len(snapshot.Notices)
-	countCfpNotices(&result, snapshot, evaluatedAt)
+	countCfpNotices(&result, snapshot, evaluatedAt, deadlines)
 	applyCfpRefresh(&result, snapshot, now)
 	return result
 }
 
-// countCfpNotices evaluates all notices at the page's frozen timestamp.
-func countCfpNotices(result *cfpJournalSummary, snapshot *storage.JournalSnapshot, evaluatedAt int64) {
+// countCfpNotices evaluates each state once for both summary counts and the optional deadline list.
+func countCfpNotices(result *cfpJournalSummary, snapshot *storage.JournalSnapshot, evaluatedAt int64, deadlines *[]cfpDeadline) {
 	for _, notice := range snapshot.Notices {
 		state := notice.State(time.Unix(evaluatedAt, 0))
 		result.StateCounts[state]++
 		if !state.IsArchived() {
 			result.CurrentCount++
+			if deadlines != nil {
+				*deadlines = append(*deadlines, cfpDeadline{
+					CatalogID: result.CatalogID, ID: notice.ID, Title: notice.Title,
+					State: state, EntryDeadline: notice.EntryDeadline(), TimeZone: notice.TimeZone,
+				})
+			}
 		}
 	}
 }
@@ -262,14 +278,19 @@ func cfpCatalog(database string, query *string, entries []sources.JournalCatalog
 		if failure != nil {
 			return nil, failure
 		}
-		item := cfpSummary(entry, snapshot, now, now)
+		hasMatch := search == "" || cfpMatchesSearch(entry, search)
+		var deadlines *[]cfpDeadline
+		if hasMatch {
+			deadlines = &result.Deadlines
+		}
+		item := cfpSummary(entry, snapshot, now, now, deadlines)
 		result.Summary.Journals++
 		if item.Coverage == "adapted" {
 			result.Summary.AdaptedJournals++
 		}
 		result.Summary.Notices += item.NoticeCount
 		result.Summary.CurrentNotices += item.CurrentCount
-		if search == "" || cfpMatchesSearch(item, search) {
+		if hasMatch {
 			result.Items = append(result.Items, item)
 		}
 	}
@@ -298,7 +319,7 @@ func cfpCatalog(database string, query *string, entries []sources.JournalCatalog
 }
 
 // cfpMatchesSearch checks the existing searchable fields without allocating a combined field list.
-func cfpMatchesSearch(item cfpJournalSummary, search string) bool {
+func cfpMatchesSearch(item sources.JournalCatalogEntry, search string) bool {
 	matches := func(field string) bool { return strings.Contains(sources.Lowercase(field), search) }
 	return matches(item.Title) || matches(item.CatalogID) || slices.ContainsFunc(item.AllIssns, matches) ||
 		slices.ContainsFunc(item.TitleAliases, matches) || item.Area != nil && matches(*item.Area)
@@ -375,7 +396,7 @@ func cfpPage(codec *secrets.Codec, database string, entry sources.JournalCatalog
 		}
 		nextCursor = &value
 	}
-	return &cfpNoticePage{cfpSummary(entry, snapshot, cursor.EvaluatedAt, now), cursor.EvaluatedAt, items[offset:next], metadata.PageMeta{Total: &total, Limit: int64(limit), Offset: offset, NextCursor: nextCursor, HasMore: &hasMore}}, nil
+	return &cfpNoticePage{cfpSummary(entry, snapshot, cursor.EvaluatedAt, now, nil), cursor.EvaluatedAt, items[offset:next], metadata.PageMeta{Total: &total, Limit: int64(limit), Offset: offset, NextCursor: nextCursor, HasMore: &hasMore}}, nil
 }
 
 // resumeCfpCursor validates encrypted continuation against the current page identity.

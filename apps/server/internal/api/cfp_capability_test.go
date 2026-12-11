@@ -57,14 +57,14 @@ func TestCfpCapabilityReuseKeepsSnapshotStatusLive(t *testing.T) {
 	entry := sources.JournalCatalogEntry{CatalogID: registration.CatalogIds[0]}
 	lease := int64(100)
 	snapshot := storage.JournalSnapshot{JournalKey: entry.CatalogID, Sources: []storage.SourceStatus{{Status: "refreshing", LeaseExpiresAt: &lease}}}
-	first := cfpSummary(entry, &snapshot, 100, 100)
-	expired := cfpSummary(entry, &snapshot, 100, 101)
+	first := cfpSummary(entry, &snapshot, 100, 100, nil)
+	expired := cfpSummary(entry, &snapshot, 100, 101, nil)
 	if first.RefreshStatus != "refreshing" || expired.RefreshStatus != "failed" || expired.LastError == nil {
 		t.Fatal("capability reuse froze the lease clock", first, expired)
 	}
 	snapshot.Sources[0].Status = "success"
 	snapshot.JournalKey = "unregistered-cfp-journal"
-	changed := cfpSummary(entry, &snapshot, 100, 102)
+	changed := cfpSummary(entry, &snapshot, 100, 102, nil)
 	if changed.RefreshStatus != "success" || changed.CanRefresh || changed.LastError != nil {
 		t.Fatal("capability reuse froze snapshot contents", changed)
 	}

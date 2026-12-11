@@ -232,6 +232,51 @@ func TestSelectedJournalSnapshotsMatchFullReads(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(actual, expected) {
 			t.Fatal("selected read changed alias owners", aliases, actual, expected, err)
 		}
+		for range 2 {
+			cached, err := repository.LoadCatalog(ctx, "one.sqlite", aliases)
+			if err != nil || !reflect.DeepEqual(cached, expected) {
+				t.Fatal("catalog membership changed alias owners", aliases, cached, expected, err)
+			}
+			if len(cached) > 0 {
+				cached[0].Notices[0].Title = "caller mutation"
+			}
+		}
+	}
+}
+
+// TestCatalogReadsValidateOnlyRequestedOwners isolates independent databases without hiding corrupt notices.
+func TestCatalogReadsValidateOnlyRequestedOwners(t *testing.T) {
+	repository := preparationRepository(t)
+	seed := domain.Seed{FormatVersion: 1, Sources: []domain.Source{
+		preparationSource([]string{"one", "alias"}, "Current"),
+		preparationSource([]string{"other"}, "Other"),
+	}}
+	encoded, err := json.Marshal(seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := repository.ImportSeed(ctx, "fixture", encoded); err != nil {
+		t.Fatal(err)
+	}
+	aliases := []string{"other"}
+	if _, err := repository.LoadCatalog(ctx, "one.sqlite", aliases); err != nil {
+		t.Fatal(err)
+	}
+	aliases[0] = "alias"
+	if journals, err := repository.LoadCatalog(ctx, "one.sqlite", aliases); err != nil || len(journals) != 1 || journals[0].JournalKey != "one" {
+		t.Fatal("catalog change reused the wrong journal", journals, err)
+	}
+	if _, err := repository.database.Exec("UPDATE cfp_notices SET normalized_json='{}' WHERE journal_key='other'"); err != nil {
+		t.Fatal(err)
+	}
+	if journals, err := repository.LoadCatalog(ctx, "one.sqlite", aliases); err != nil || len(journals) != 1 || journals[0].Notices[0].Title != "Current" {
+		t.Fatal("unrelated notice blocked the catalog", journals, err)
+	}
+	if _, err := repository.LoadCatalog(ctx, "two.sqlite", []string{"other"}); err == nil {
+		t.Fatal("corrupt notice in selected catalog was accepted")
+	} else if _, ok := errors.AsType[*PayloadError](err); !ok {
+		t.Fatal("corrupt notice lost its payload error", err)
 	}
 }
 
@@ -276,6 +321,10 @@ func BenchmarkCfpSnapshotReads(b *testing.B) {
 	if _, err := repository.ImportSeed(ctx, "benchmark", encoded); err != nil {
 		b.Fatal(err)
 	}
+	aliases := make([]string, 210)
+	for index := range aliases {
+		aliases[index] = fmt.Sprintf("journal-%03d", index)
+	}
 	for _, scenario := range []struct {
 		name  string
 		load  func() ([]JournalSnapshot, error)
@@ -283,6 +332,8 @@ func BenchmarkCfpSnapshotReads(b *testing.B) {
 	}{
 		{"before-both-endpoints", func() ([]JournalSnapshot, error) { return repository.loadJournals(ctx, nil) }, 470},
 		{"after-catalog-warm", func() ([]JournalSnapshot, error) { return repository.LoadJournals(ctx) }, 470},
+		{"scoped-cold", func() ([]JournalSnapshot, error) { return repository.loadJournals(ctx, aliases) }, len(aliases)},
+		{"scoped-warm", func() ([]JournalSnapshot, error) { return repository.LoadCatalog(ctx, "fixture.sqlite", aliases) }, len(aliases)},
 		{"after-notices", func() ([]JournalSnapshot, error) {
 			return repository.LoadJournalsForCatalogIds(ctx, []string{"journal-235"})
 		}, 1},

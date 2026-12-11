@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QianFuv/LitRadar/apps/server/internal/compat/jsonvalue"
 	domain "github.com/QianFuv/LitRadar/apps/server/internal/domain/cfp"
@@ -71,6 +72,31 @@ func TestCfpRoutesReadCatalogWithoutIndexAndContinueAliasCursor(t *testing.T) {
 	}
 	assertCanonicalCfpContinuation(t, router, token, first)
 
+}
+
+// TestCfpDeadlineGatesAndUnknownDates keeps mandatory submission stages and uncertainty visible as time advances.
+func TestCfpDeadlineGatesAndUnknownDates(t *testing.T) {
+	entries := []sources.JournalCatalogEntry{{CatalogID: "journal"}}
+	gate := domain.Date{Date: "2026-12-14", Stage: domain.Abstract, IsExclusive: true}
+	snapshots := []storage.JournalSnapshot{{
+		CatalogIds: []string{"journal"},
+		Notices: []domain.Notice{
+			{ID: "gated", EntryStage: domain.Paper, TimeZone: new("Asia/Shanghai"), Dates: []domain.Date{
+				{Date: "2027-01-10", Stage: domain.Paper}, gate,
+			}},
+			{ID: "unknown", RawDateText: "To be announced"},
+			{ID: "archived", IsHistorical: true},
+		},
+	}}
+	midnight := time.Date(2026, 12, 13, 16, 0, 0, 0, time.UTC).Unix()
+	before, failure := cfpCatalog("fixture.sqlite", nil, entries, snapshots, midnight-1)
+	if failure != nil || len(before.Deadlines) != 2 || before.Deadlines[0].EntryDeadline == nil || *before.Deadlines[0].EntryDeadline != gate {
+		t.Fatal("missing mandatory gate", before, failure)
+	}
+	after, failure := cfpCatalog("fixture.sqlite", nil, entries, snapshots, midnight)
+	if failure != nil || len(after.Deadlines) != 1 || after.Deadlines[0].State != domain.Uncertain || after.Deadlines[0].EntryDeadline != nil {
+		t.Fatal("exclusive gate survived local midnight or uncertainty was lost", after, failure)
+	}
 }
 
 func TestCfpExtractionAuthenticationAndValidationPrecedence(t *testing.T) {
@@ -138,12 +164,12 @@ func TestCfpSummaryKeepsSourceTiesLeaseClockAndStateOrder(t *testing.T) {
 	attempt, expired := int64(10), int64(99)
 	entry := sources.JournalCatalogEntry{CatalogID: "x", CatalogAliases: []string{}, AllIssns: []string{}, TitleAliases: []string{}}
 	snapshot := storage.JournalSnapshot{CatalogIds: []string{"x"}, Sources: []storage.SourceStatus{{SourceKey: "first", Status: "success", LastAttempt: &attempt}, {SourceKey: "last", Status: "refreshing", LastAttempt: &attempt, LeaseExpiresAt: &expired}}}
-	value := cfpSummary(entry, &snapshot, 10, 100)
+	value := cfpSummary(entry, &snapshot, 10, 100, nil)
 	if value.Coverage != "adapted" || value.RefreshStatus != "failed" || value.LastError == nil || value.NoticeCount != 0 {
 		t.Fatal(value)
 	}
 	expired = 100
-	if value := cfpSummary(entry, &snapshot, 10, 100); value.RefreshStatus != "refreshing" {
+	if value := cfpSummary(entry, &snapshot, 10, 100, nil); value.RefreshStatus != "refreshing" {
 		t.Fatal(value)
 	}
 	if _, failure := cfpFindSnapshot(entry, []storage.JournalSnapshot{snapshot, snapshot}); failure == nil {

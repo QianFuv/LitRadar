@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	domain "github.com/QianFuv/LitRadar/apps/server/internal/domain/cfp"
 	"github.com/QianFuv/LitRadar/apps/server/internal/storage/sqlc/cfpdb"
@@ -34,11 +33,31 @@ func readRows(ctx context.Context, connection *sql.Conn, query string, args []an
 	return rows.Err()
 }
 
-// LoadJournals reads headers, aliases, notices and freshness under one consistent snapshot.
-// Its retained connection is read-only: every writer, including this repository's
-// pooled writes and other processes, changes its connection-local data_version.
-func (repository *Repository) LoadJournals(ctx context.Context) (result []JournalSnapshot, resultError error) {
-	defer func() { resultError = databaseError(resultError) }()
+// LoadJournals reads the complete set of journals and freshness metadata under one consistent snapshot.
+func (repository *Repository) LoadJournals(ctx context.Context) ([]JournalSnapshot, error) {
+	return repository.loadCatalog(ctx, "", nil)
+}
+
+// LoadCatalog reads only owners of the selected catalog's canonical identifiers and aliases.
+func (repository *Repository) LoadCatalog(ctx context.Context, database string, aliases []string) ([]JournalSnapshot, error) {
+	if len(aliases) == 0 {
+		return []JournalSnapshot{}, nil
+	}
+	return repository.loadCatalog(ctx, database, aliases)
+}
+
+// loadCatalog retains one projection per database. Changes to the CSV membership or
+// any writer's committed data invalidate it independently of this process.
+func (repository *Repository) loadCatalog(ctx context.Context, database string, aliases []string) ([]JournalSnapshot, error) {
+	snapshots, err := repository.catalogSnapshot(ctx, database, aliases)
+	if err != nil {
+		return nil, databaseError(err)
+	}
+	return cloneSnapshots(snapshots), nil
+}
+
+// catalogSnapshot locks only the retained connection and immutable cache, not the caller's copy.
+func (repository *Repository) catalogSnapshot(ctx context.Context, database string, aliases []string) ([]JournalSnapshot, error) {
 	repository.snapshotMutex.Lock()
 	defer repository.snapshotMutex.Unlock()
 	if repository.snapshotConnection == nil {
@@ -54,20 +73,26 @@ func (repository *Repository) LoadJournals(ctx context.Context) (result []Journa
 		if err := connection.QueryRowContext(ctx, `PRAGMA main.data_version`).Scan(&version); err != nil {
 			return err
 		}
-		if repository.snapshot != nil && repository.snapshotVersion == int64(version) {
-			snapshots = repository.snapshot
+		if repository.snapshots == nil || repository.snapshotVersion != int64(version) {
+			repository.snapshots = make(map[string]catalogSnapshot)
+			repository.snapshotVersion = int64(version)
+		}
+		if cached, ok := repository.snapshots[database]; ok && slices.Equal(cached.aliases, aliases) {
+			snapshots = cached.journals
 			return nil
 		}
 		var err error
-		snapshots, err = readJournals(ctx, connection, nil)
+		snapshots, err = readJournals(ctx, connection, aliases)
+		if err == nil {
+			repository.snapshots[database] = catalogSnapshot{aliases: slices.Clone(aliases), journals: snapshots}
+		}
 		return err
 	})
 	if err != nil {
 		repository.clearSnapshot()
 		return nil, err
 	}
-	repository.snapshot, repository.snapshotVersion = snapshots, int64(version)
-	return cloneSnapshots(snapshots), nil
+	return snapshots, nil
 }
 
 // LoadJournalsForCatalogIds reads every matching owner, including conflicts, in one snapshot.
@@ -117,7 +142,7 @@ func cloneSnapshots(snapshots []JournalSnapshot) []JournalSnapshot {
 // decodeNotice retains the persisted payload validation and error classification.
 func decodeNotice(encoded string) (domain.Notice, error) {
 	var notice domain.Notice
-	if err := json.Unmarshal([]byte(encoded), &notice); err != nil {
+	if err := notice.UnmarshalJSON([]byte(encoded)); err != nil {
 		return domain.Notice{}, &PayloadError{Cause: err}
 	}
 	return notice, nil
@@ -157,12 +182,12 @@ func readJournals(ctx context.Context, connection *sql.Conn, catalogIds []string
 	where := ""
 	var args []any
 	if catalogIds != nil {
-		placeholders := make([]string, len(catalogIds))
-		for index, alias := range catalogIds {
-			placeholders[index] = "?"
-			args = append(args, alias)
+		aliases, err := json.Marshal(catalogIds)
+		if err != nil {
+			return nil, err
 		}
-		where = ` WHERE journal_key IN (SELECT journal_key FROM cfp_journal_aliases WHERE catalog_id IN (` + strings.Join(placeholders, ",") + `))`
+		args = []any{string(aliases)}
+		where = ` WHERE journal_key IN (SELECT journal_key FROM cfp_journal_aliases WHERE catalog_id IN (SELECT value FROM json_each(?)))`
 	}
 	err := func() error {
 		if err := readRows(ctx, connection, `SELECT journal_key,title,checked_on,source_url,source_statement FROM cfp_journals`+where+` ORDER BY journal_key`, args, func(row *sql.Rows) error {

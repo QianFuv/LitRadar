@@ -26,7 +26,12 @@ type Repository struct {
 	snapshotMutex      sync.Mutex
 	snapshotConnection *sql.Conn
 	snapshotVersion    int64
-	snapshot           []JournalSnapshot
+	snapshots          map[string]catalogSnapshot
+}
+
+type catalogSnapshot struct {
+	aliases  []string
+	journals []JournalSnapshot
 }
 
 func Open(path string) (*Repository, error) {
@@ -53,7 +58,7 @@ func (repository *Repository) clearSnapshot() {
 		}
 	}
 	repository.snapshotConnection = nil
-	repository.snapshot = nil
+	repository.snapshots = nil
 }
 
 func (repository *Repository) transaction(ctx context.Context, isImmediate bool, operation func(*sql.Conn) error) (resultError error) {

@@ -23,7 +23,12 @@ func (handlers *cfpHandlers) routes() []route {
 				if failure != nil {
 					return nil, failure
 				}
-				snapshots, err := handlers.repository.LoadJournals(context.WithoutCancel(ctx))
+				aliases := make([]string, 0, len(entries))
+				for _, entry := range entries {
+					aliases = append(aliases, entry.CatalogID)
+					aliases = append(aliases, entry.CatalogAliases...)
+				}
+				snapshots, err := handlers.repository.LoadCatalog(context.WithoutCancel(ctx), input.DB, aliases)
 				if err != nil {
 					return nil, internalError()
 				}

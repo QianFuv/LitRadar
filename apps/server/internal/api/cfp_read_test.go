@@ -14,6 +14,33 @@ import (
 	storage "github.com/QianFuv/LitRadar/apps/server/internal/storage/cfp"
 )
 
+// TestCfpCatalogDeadlinesMatchVisibleNotices keeps timeline selections bound to the canonical journal and notice.
+func TestCfpCatalogDeadlinesMatchVisibleNotices(t *testing.T) {
+	_, router, token := cfpFixture(t)
+	response := authRequest(router, "GET", "/api/cfp/journals?db=fixture.sqlite&q=Example", "", token)
+	var catalog cfpCatalogResponse
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &catalog) != nil || len(catalog.Deadlines) != 2 {
+		t.Fatal("missing current notice deadlines", response.Code, response.Body.String())
+	}
+	page := authRequest(router, "GET", "/api/cfp/journals/cfp-alias/notices?db=fixture.sqlite", "", token)
+	var notices cfpNoticePage
+	if page.Code != 200 || json.Unmarshal(page.Body.Bytes(), &notices) != nil || len(notices.Items) != len(catalog.Deadlines) {
+		t.Fatal(page.Code, page.Body.String())
+	}
+	for index, deadline := range catalog.Deadlines {
+		notice := notices.Items[index]
+		if deadline.CatalogID != "cfp-fixture" || deadline.ID != notice.ID || deadline.Title != notice.Title || deadline.State != notice.State ||
+			!reflect.DeepEqual(deadline.EntryDeadline, notice.EntryDeadline) || !reflect.DeepEqual(deadline.TimeZone, notice.TimeZone) {
+			t.Fatal("deadline and journal detail diverged", deadline, notice)
+		}
+	}
+	unmatched := authRequest(router, "GET", "/api/cfp/journals?db=fixture.sqlite&q=Unadapted", "", token)
+	var filtered cfpCatalogResponse
+	if unmatched.Code != 200 || json.Unmarshal(unmatched.Body.Bytes(), &filtered) != nil || len(filtered.Deadlines) != 0 || filtered.Summary.CurrentNotices != 2 {
+		t.Fatal("filtered timeline leaked deadlines or changed global totals", unmatched.Body.String())
+	}
+}
+
 // TestCfpOptimizedResponsesMatchFullSnapshots compares HTTP bytes with the original full-snapshot projections.
 func TestCfpOptimizedResponsesMatchFullSnapshots(t *testing.T) {
 	handlers, router, token := cfpFixture(t)
@@ -141,7 +168,8 @@ func TestCfpRoutesObserveExternalRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	response = authRequest(router, "GET", "/api/cfp/journals?db=fixture.sqlite&q=Example", "", token)
-	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &catalog) != nil || catalog.Items[0].NoticeCount != 1 || catalog.Items[0].CurrentCount != 0 || catalog.Items[0].RefreshStatus != "success" || catalog.Items[0].StateCounts[domain.Closed] != 1 {
+	catalog = cfpCatalogResponse{}
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &catalog) != nil || len(catalog.Deadlines) != 0 || catalog.Items[0].NoticeCount != 1 || catalog.Items[0].CurrentCount != 0 || catalog.Items[0].RefreshStatus != "success" || catalog.Items[0].StateCounts[domain.Closed] != 1 {
 		t.Fatal("published catalog not visible", response.Code, response.Body.String())
 	}
 	response = authRequest(router, "GET", "/api/cfp/journals/cfp-fixture/notices?db=fixture.sqlite&cursor="+*first.Page.NextCursor, "", token)
