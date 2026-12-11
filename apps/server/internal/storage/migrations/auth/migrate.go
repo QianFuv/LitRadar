@@ -17,7 +17,7 @@ import (
 )
 
 // SchemaVersion is the latest supported auth database version.
-const SchemaVersion = 23
+const SchemaVersion = 24
 
 func init() { sql.Register("litradar-auth-migration", &sqlite3.Driver{}) }
 
@@ -145,7 +145,7 @@ func migrateStep(ctx context.Context, connection *sql.Conn, version, fromVersion
 }
 
 func applyVersion(ctx context.Context, connection *sql.Conn, version, fromVersion int) error {
-	statements := map[int]string{2: versionTwoSQL, 3: versionThreeSQL, 4: versionFourSQL, 5: versionFiveSQL, 6: versionSixSQL, 9: versionNineSQL, 10: versionTenSQL, 11: versionElevenSQL, 16: versionSixteenSQL, 17: versionSeventeenSQL, 18: versionEighteenSQL, 21: versionTwentyOneSQL, 22: versionTwentyTwoSQL, 23: versionTwentyThreeSQL}
+	statements := map[int]string{2: versionTwoSQL, 3: versionThreeSQL, 4: versionFourSQL, 5: versionFiveSQL, 6: versionSixSQL, 9: versionNineSQL, 10: versionTenSQL, 11: versionElevenSQL, 16: versionSixteenSQL, 17: versionSeventeenSQL, 18: versionEighteenSQL, 21: versionTwentyOneSQL, 22: versionTwentyTwoSQL, 23: versionTwentyThreeSQL, 24: versionTwentyFourSQL}
 	if statement, exists := statements[version]; exists {
 		return execute(ctx, connection, statement)
 	}

@@ -67,7 +67,11 @@ func (handlers *favoriteHandlers) exportFolder(ctx context.Context, input *Expor
 	if err != nil {
 		return nil, err
 	}
-	return &exportOutput{Body: []byte(value.Body.content), ContentType: value.Body.media, ContentDisposition: "attachment; filename=\"" + value.Body.filename + "\""}, nil
+	return value.Body.download(), nil
+}
+
+func (value favoriteExport) download() *exportOutput {
+	return &exportOutput{Body: []byte(value.content), ContentType: value.media, ContentDisposition: "attachment; filename=\"" + value.filename + "\""}
 }
 func mapBusinessError(err error) *apiError {
 	if failure, ok := errors.AsType[*apiError](err); ok {
@@ -324,6 +328,10 @@ func (handlers *favoriteHandlers) export(ctx context.Context, owner identity.ID,
 	if snapshot.HasMore {
 		return favoriteExport{}, &apiError{status: 413, detail: "Favorite export supports at most 10000 items"}
 	}
+	return handlers.renderCitations(ctx, snapshot, selected)
+}
+
+func (handlers *favoriteHandlers) renderCitations(ctx context.Context, snapshot favorites.CitationSnapshot, selected favoriteCitationFormat) (favoriteExport, error) {
 	records := make([]domain.FavoriteCitation, 0, len(snapshot.References))
 	for start := 0; start < len(snapshot.References); start += 250 {
 		batch, err := favorites.LoadCitationRecords(ctx, handlers.storage, snapshot.References[start:min(start+250, len(snapshot.References))])

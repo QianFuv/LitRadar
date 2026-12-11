@@ -99,7 +99,9 @@ sql:
         initialisms: [id, db, url, json, sql, http, https, oidc, cnki, qr, uuid, ai, api, sha256, csv, doi, pmid, issn, eissn, fts, utd, abs, fms, fmscn]
   - engine: sqlite
     schema: internal/storage/sqlc/schema/auth.sql
-    queries: internal/storage/sqlc/queries/favorites.sql
+    queries:
+      - internal/storage/sqlc/queries/favorites.sql
+      - internal/storage/sqlc/queries/reading.sql
     gen:
       go:
         <<: *strict

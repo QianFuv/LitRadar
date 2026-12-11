@@ -86,6 +86,7 @@ func New(services Services, options Options) (*Handler, error) {
 		(&indexHandlers{services.Storage, authenticator, services.StoragePool, &weekly.Cache{}}).routes(),
 		(&favoriteHandlers{favoriteRepository, services.Storage, authenticator, services.StoragePool}).routes(),
 		(&favoriteHandlers{favoriteRepository, services.Storage, authenticator, services.StoragePool}).graphRoutes(),
+		(&favoriteHandlers{favoriteRepository, services.Storage, authenticator, services.StoragePool}).readingRoutes(),
 		(&publicHandlers{services.Storage, services.StoragePool, services.Scheduler}).routes(),
 		(&cnkiHandlers{sessions: sessions, authenticator: authenticator, pool: services.StoragePool, upstream: services.UpstreamPool, newClient: liveCnkiClient(options.ProviderProxy.ForProvider(sources.ZjlibProviderName))}).routes(),
 		(&adminHandlers{auth: authHandlers, storage: services.Storage, scheduler: services.Scheduler, settings: settingsRepository, telemetry: services.Telemetry}).routes(),
@@ -143,6 +144,7 @@ func newDocumentationAPI() (huma.API, error) {
 	groups := [][]route{
 		(&authHandlers{}).routes(), (&indexHandlers{}).routes(), (&favoriteHandlers{}).routes(),
 		(&favoriteHandlers{}).graphRoutes(),
+		(&favoriteHandlers{}).readingRoutes(),
 		(&publicHandlers{}).routes(), (&cnkiHandlers{}).routes(), (&adminHandlers{}).routes(),
 		(&cfpHandlers{}).routes(), (&articleHandlers{}).routes(), (&trackingHandlers{}).routes(),
 	}

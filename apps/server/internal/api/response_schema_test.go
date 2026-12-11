@@ -158,6 +158,8 @@ func TestOperationSuccessResponsesMatchGeneratedSchemas(t *testing.T) {
 		{"admin_telemetry", TestAdminTelemetryAuthorizationAndShape},
 		{"public", TestPublicHealthAndAnnouncementsRemainUnauthenticated},
 		{"favorites", TestFavoriteLifecycleOwnerIsolationAndExport},
+		{"reading", TestReadingRoutesScopeMarksByAccount},
+		{"reading_export", TestReadingSelectionExport},
 		{"graphs", TestRelationGraphFavoriteLifecycle},
 		{"cfp", TestCfpRoutesReadCatalogWithoutIndexAndContinueAliasCursor},
 		{"cnki", TestCnkiRoutesPreserveLifecycleAndClassifiedErrors},

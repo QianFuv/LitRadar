@@ -364,11 +364,14 @@ func Describe(binding Operation) (huma.Operation, error) {
 		operation.Tags = []string{"favorites"}
 		operation.Summary = "Get the favorite count for a folder."
 		operation.Security = []map[string][]string{{"bearer_auth": {}}, {"session_cookie": {}}}
-	case "export_folder":
+	case "export_folder", "export_reading_selection":
 		operation.Responses["200"] = &huma.Response{Content: map[string]*huma.MediaType{"application/x-bibtex": {}, "application/x-research-info-systems": {}, "application/xml": {}}}
 		operation.DefaultStatus = 200
 		operation.Tags = []string{"favorites"}
 		operation.Summary = "Export one folder's favorites in a citation format."
+		if binding.ID == "export_reading_selection" {
+			operation.Summary = "Export selected articles across indexed databases."
+		}
 		operation.Security = []map[string][]string{{"bearer_auth": {}}, {"session_cookie": {}}}
 	case "get_tracking":
 		operation.DefaultStatus = 200
@@ -511,6 +514,21 @@ func Describe(binding Operation) (huma.Operation, error) {
 		operation.Summary = "Return whether the embedded scheduler has a recent persisted heartbeat."
 		operation.Description = "# Arguments\n\n* `state` - API state containing the shared scheduler database path.\n\n# Returns\n\nHTTP 200 when ready or 503 until the embedded scheduler heartbeat is healthy."
 		operation.Security = []map[string][]string{}
+	case "list_reading_basket":
+		operation.DefaultStatus = 200
+		operation.Tags = []string{"favorites"}
+		operation.Summary = "List temporarily saved articles."
+		operation.Security = []map[string][]string{{"bearer_auth": {}}, {"session_cookie": {}}}
+	case "check_reading_states":
+		operation.DefaultStatus = 200
+		operation.Tags = []string{"favorites"}
+		operation.Summary = "Return marked articles from a batch."
+		operation.Security = []map[string][]string{{"bearer_auth": {}}, {"session_cookie": {}}}
+	case "update_reading_state":
+		operation.DefaultStatus = 200
+		operation.Tags = []string{"favorites"}
+		operation.Summary = "Set read and basket flags independently."
+		operation.Security = []map[string][]string{{"bearer_auth": {}}, {"session_cookie": {}}}
 	case "list_relation_graph_favorites":
 		operation.DefaultStatus = 200
 		operation.Tags = []string{"favorites"}
