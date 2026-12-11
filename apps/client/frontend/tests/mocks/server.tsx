@@ -12,6 +12,8 @@ import { setupServer } from 'msw/node';
  * explicit "not found", which the UI treats as missing metadata.
  */
 const BASELINE_HANDLERS: RequestHandler[] = [
+  http.get('http://localhost/api/reading/basket', () => HttpResponse.json([])),
+  http.post('http://localhost/api/reading/check', () => HttpResponse.json([])),
   http.get('http://localhost/api/journals/:journalId', () =>
     HttpResponse.json(
       { title: 'Not Found', status: 404, detail: 'Journal not found' },
