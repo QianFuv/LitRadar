@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, test, vi } from 'vite-plus/test';
 
 import { SearchBar } from '@/components/feature/search-bar';
 import { SearchFilters } from '@/components/feature/search-filters';
+import { SearchWorkspaceView } from '@/components/feature/search-workspace-view';
 import { AuthProvider } from '@/lib/auth-context';
 import {
   buildMonthRange,
@@ -21,7 +22,7 @@ import {
   parseMonthRange,
   resolveMonthRangeForYears,
 } from '@/lib/article-filters';
-import { journalOptionsQuery, readSelectedDatabase } from '@/lib/api';
+import { databasesQuery, journalOptionsQuery, readSelectedDatabase } from '@/lib/api';
 import { useUpdateWorkspaceSearch } from '@/lib/search-params';
 import { setSelectedDatabase } from '@/lib/selected-database';
 import { createAuthUserScenario } from '@/tests/mocks/scenarios';
@@ -355,6 +356,7 @@ async function summarizesAndClearsAppliedFilters(): Promise<void> {
   await renderWithQuery(
     <ThemeProvider attribute="class">
       <AuthProvider>
+        <SearchBar />
         <SearchFilters />
         <SearchParamProbe parameter="q" testId="retained-query" />
       </AuthProvider>
@@ -369,6 +371,9 @@ async function summarizesAndClearsAppliedFilters(): Promise<void> {
   expect(await findFilterPill('期刊：Journal One')).toBeInTheDocument();
   expect(await findFilterPill('发表时间：2024年01月 - 2024年12月')).toBeInTheDocument();
   expect(getFilterPill('期刊评级：已选 3 项')).toBeInTheDocument();
+  const input = screen.getByRole('combobox', { name: '搜索文章' });
+  await user.click(input);
+  await user.keyboard('{Enter}');
 
   const ratingPanel = await openFilterPanel(user, /^期刊评级/);
   await user.click(within(ratingPanel).getByRole('option', { name: 'ABS 4' }));
@@ -387,6 +392,9 @@ async function summarizesAndClearsAppliedFilters(): Promise<void> {
   expect(screen.queryByTitle('清空全部筛选')).not.toBeInTheDocument();
   expect(screen.getByTestId('retained-query')).toHaveTextContent('systems');
   expect(readSelectedDatabase()).toBe('fixture.sqlite');
+  await user.click(input);
+  expect(await screen.findByRole('option', { name: 'systems fixture' })).toBeInTheDocument();
+  expect(screen.getAllByRole('option')).toHaveLength(1);
 }
 
 /**
@@ -757,7 +765,150 @@ async function indexesSelectedJournalMembership(): Promise<void> {
   expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true');
 }
 
+/** Show all submitted facets and keep weekly queries in their own history. */
+async function restoresScopedSearchHistory(): Promise<void> {
+  const user = userEvent.setup();
+  setSelectedDatabase('first.sqlite');
+  const { queryClient, rerender } = await renderWithQuery(<SearchBar />, {
+    url: '/?abs_rating=4,4*&area=Economics&month_range=2023-02..2024-01&journal_id=15',
+  });
+  queryClient.setQueryData(databasesQuery().queryKey, ['first.sqlite', 'second.sqlite']);
+  queryClient.setQueryData(journalOptionsQuery('first.sqlite').queryKey, [
+    { journal_id: '15', title: 'Journal One' },
+  ]);
+  const input = screen.getByRole('combobox', { name: '搜索文章' });
+  await user.type(input, 'network{Enter}');
+  await user.click(input);
+  const first = await screen.findByRole('option', { name: /network first/ });
+  expect(first).toHaveTextContent('ABS 4/4*');
+  expect(first).toHaveTextContent('经济学');
+  expect(first).toHaveTextContent('Journal One');
+  expect(first).toHaveTextContent('2023-02 – 2024-01');
+  await user.keyboard('{Escape}');
+
+  rerender(<SearchBar key="weekly" queryParam="weekly_q" />);
+  const weeklyInput = screen.getByRole('combobox', { name: '搜索文章' });
+  await user.click(weeklyInput);
+  expect(screen.queryByRole('option', { name: /network/ })).not.toBeInTheDocument();
+  await user.type(weeklyInput, 'weekly{Enter}');
+  await user.click(weeklyInput);
+  expect(await screen.findByRole('option', { name: 'weekly' })).toBeInTheDocument();
+  rerender(<SearchBar key="articles" />);
+  await user.click(screen.getByRole('combobox', { name: '搜索文章' }));
+  expect(await screen.findByRole('option', { name: /network first/ })).toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: /weekly/ })).not.toBeInTheDocument();
+}
+
+/** Selecting a historical query restores only its filters and switches to its source database. */
+async function restoresPriorFilterValues(): Promise<void> {
+  window.localStorage.setItem(
+    'litradar:v1:search_history',
+    JSON.stringify([
+      {
+        query: 'network',
+        database: 'first.sqlite',
+        filters: {
+          area: ['Economics'],
+          abs_rating: ['4', '4*'],
+          journal_id: ['15'],
+          month_range: '2023-02..2024-01',
+        },
+      },
+      { query: 'network', database: 'second.sqlite', filters: { area: ['Marketing'] } },
+    ]),
+  );
+  setSelectedDatabase('second.sqlite');
+  const user = userEvent.setup();
+  const { queryClient } = await renderWithQuery(
+    <>
+      <SearchBar hasSyntaxAssist />
+      <SearchParamProbe parameter="abs_rating" testId="grade" />
+      <SearchParamProbe parameter="fms_rating" testId="other-grade" />
+      <SearchParamProbe parameter="area" testId="area" />
+      <SearchParamProbe parameter="month_range" testId="range" />
+      <SearchParamProbe parameter="journal_id" testId="journal" />
+    </>,
+    { url: '/?q=network&area=Marketing&fms_rating=A' },
+  );
+  queryClient.setQueryData(databasesQuery().queryKey, ['first.sqlite', 'second.sqlite']);
+  await user.click(screen.getByRole('combobox', { name: '搜索文章' }));
+  expect(await screen.findByRole('option', { name: /network second/ })).toBeInTheDocument();
+  queryClient.setQueryData(databasesQuery().queryKey, ['second.sqlite']);
+  await user.click(screen.getByRole('option', { name: /network first/ }));
+  expect(await screen.findByText(/原数据库暂不可用/)).toBeInTheDocument();
+  expect(screen.getByTestId('area')).toHaveTextContent('Marketing');
+  expect(readSelectedDatabase()).toBe('second.sqlite');
+  queryClient.setQueryData(databasesQuery().queryKey, ['first.sqlite', 'second.sqlite']);
+  await user.click(screen.getByRole('combobox', { name: '搜索文章' }));
+  await user.click(screen.getByRole('option', { name: /network first/ }));
+  await waitFor(() => expect(screen.getByTestId('grade')).toHaveTextContent('4,4*'));
+  expect(screen.getByTestId('area')).toHaveTextContent('Economics');
+  expect(screen.getByTestId('range')).toHaveTextContent('2023-02..2024-01');
+  expect(screen.getByTestId('journal')).toHaveTextContent('15');
+  expect(screen.getByTestId('other-grade')).toBeEmptyDOMElement();
+  expect(readSelectedDatabase()).toBe('first.sqlite');
+}
+
+/** Check mobile count changes and undo a filter only within its original search. */
+async function disclosesMobileFilters(): Promise<void> {
+  setSelectedDatabase('fixture.sqlite');
+  Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
+    configurable: true,
+    value: vi.fn(),
+  });
+  const matchMedia = window.matchMedia;
+  const media = vi
+    .spyOn(window, 'matchMedia')
+    .mockImplementation((query) =>
+      Object.assign(matchMedia(query), { matches: query === '(width < 40rem)' }),
+    );
+  server.use(
+    http.get('http://localhost/api/announcements', () => HttpResponse.json([])),
+    http.get('http://localhost/api/articles', () =>
+      HttpResponse.json({
+        items: [],
+        page: { total: 0, limit: 20, offset: 0, next_cursor: null, has_more: false },
+      }),
+    ),
+    http.get('http://localhost/api/auth/me', currentUserResponse),
+    http.get('http://localhost/api/meta/databases', () => HttpResponse.json(['fixture.sqlite'])),
+    http.get('http://localhost/api/meta/areas', () => HttpResponse.json([])),
+    http.get('http://localhost/api/meta/journals', () => HttpResponse.json([])),
+    http.get('http://localhost/api/years', yearsResponse),
+    http.get('http://localhost/api/meta/ratings', emptyRatingsResponse),
+  );
+  const user = userEvent.setup();
+  await renderWithQuery(
+    <AuthProvider>
+      <SearchWorkspaceView />
+    </AuthProvider>,
+    { url: '/?area=Economics&abs_rating=4' },
+  );
+  const control = await screen.findByRole('button', { name: '筛选（2）' });
+  expect(control).toHaveAttribute('aria-expanded', 'false');
+  await user.click(control);
+  expect(await findFilterPill('领域：经济学')).toBeInTheDocument();
+  expect(await findFilterPill('期刊评级：已选 1 项')).toHaveTextContent('ABS 4');
+  await user.click(screen.getByTitle('清空全部筛选'));
+  await user.click(await screen.findByRole('button', { name: '筛选（0）' }));
+  expect(screen.queryByLabelText('领域')).not.toBeInTheDocument();
+  await user.click(await screen.findByRole('button', { name: '撤销上一次筛选' }));
+  await user.click(await screen.findByRole('button', { name: '筛选（2）' }));
+  expect(await findFilterPill('领域：经济学')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '撤销上一次筛选' })).not.toBeInTheDocument();
+  await user.click(screen.getByTitle('清空全部筛选'));
+  expect(await screen.findByRole('button', { name: '撤销上一次筛选' })).toBeInTheDocument();
+  await user.type(screen.getByRole('combobox', { name: '搜索文章' }), 'new{Enter}');
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: '撤销上一次筛选' })).not.toBeInTheDocument(),
+  );
+  media.mockRestore();
+}
+
 describe('search and filter UI', () => {
+  test('shows filter labels and separates weekly history', restoresScopedSearchHistory);
+  test('restores database-scoped filters for identical queries', restoresPriorFilterValues);
+  test('discloses mobile filters with a live count and scoped undo', disclosesMobileFilters);
   test(
     'indexes large journal selections without row scans',
     indexesSelectedJournalMembership,

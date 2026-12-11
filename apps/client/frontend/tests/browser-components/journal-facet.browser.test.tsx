@@ -62,6 +62,9 @@ async function openJournalPanel(url = '/', pillTitle = '期刊'): Promise<HTMLEl
     </AuthProvider>,
     { url },
   );
+  if (window.matchMedia('(width < 40rem)').matches) {
+    await page.getByRole('button', { name: /^筛选（/ }).click();
+  }
   await expect.element(page.getByTitle(pillTitle, { exact: true })).toBeVisible();
   await page.getByTitle(pillTitle, { exact: true }).click();
   await expect

@@ -25,10 +25,11 @@ import { colors, lineHeights } from '@/lib/theme.stylex';
  * Pills stay open-styled while their popup (`data-popup-open`) is open.
  *
  * @param isActive - Whether the filter currently narrows results.
+ * @param isFlat - Use the search bar's borderless facet appearance.
  * @returns Pill styles.
  */
-export function filterPillStyles(isActive: boolean) {
-  return [styles.filterPill, isActive && styles.filterPillActive];
+export function filterPillStyles(isActive: boolean, isFlat = false) {
+  return [styles.filterPill, !isFlat && styles.roundPill, isActive && styles.filterPillActive];
 }
 
 /**
@@ -161,7 +162,7 @@ export function FilterFacet({
             aria-label={accessibleName}
             title={accessibleName}
             data-active={isActive ? 'true' : 'false'}
-            {...stylex.props(filterPillStyles(isActive))}
+            {...stylex.props(filterPillStyles(isActive, true))}
             {...hoverHighlightItemProps}
           />
         }
@@ -189,6 +190,8 @@ export function FilterFacet({
 type DatabasePillProps = {
   ariaLabel: string;
   databases: readonly string[];
+  /** Match the borderless search toolbar, leaving other workspaces unchanged. */
+  isFlat?: boolean;
   formatLabel?: (database: string) => string;
   isDisabled?: boolean;
   onChange: (database: string) => void;
@@ -206,9 +209,7 @@ function formatDatabaseFileName(database: string): string {
 }
 
 /**
- * Render the current database as a dark context pill backed by an accessible select. It stays out
- * of the sliding hover group: a shared surface gliding from the light pills onto this dark one
- * would morph between the two colors mid-slide.
+ * Render the current database as a context selector independent from the sliding filter group.
  *
  * @param props - Accessible label, options, label formatter, and change handler.
  * @returns Layers select pill.
@@ -217,6 +218,7 @@ export function DatabasePill({
   ariaLabel,
   databases,
   formatLabel = formatDatabaseFileName,
+  isFlat = false,
   isDisabled = false,
   onChange,
   value,
@@ -231,10 +233,16 @@ export function DatabasePill({
       <SelectTrigger
         aria-label={ariaLabel}
         size="sm"
-        xstyle={styles.databasePillSelectTrigger}
-        iconXstyle={styles.databasePillIcon}
+        xstyle={[styles.databasePillSelectTrigger, isFlat && styles.flatDatabase]}
+        iconXstyle={isFlat ? styles.flatDatabaseIcon : styles.databasePillIcon}
       >
-        <Layers xstyle={[styles.databasePillLayers, styles.databasePillIcon]} aria-hidden="true" />
+        <Layers
+          xstyle={[
+            styles.databasePillLayers,
+            isFlat ? styles.flatDatabaseIcon : styles.databasePillIcon,
+          ]}
+          aria-hidden="true"
+        />
         <SelectValue placeholder="选择数据库" />
       </SelectTrigger>
       <SelectContent align="start">
@@ -255,10 +263,38 @@ const styles = stylex.create({
       default: '2.75rem',
       '@media (min-width: 48rem)': '2rem',
     },
-    maxWidth: '15rem',
+    minWidth: '0px',
+    maxWidth: {
+      default: '100%',
+      '@media (min-width: 40rem)': '15rem',
+    },
     flexShrink: 0,
     alignItems: 'center',
     gap: '0.375rem',
+    borderRadius: '7px',
+    backgroundColor: {
+      default: 'transparent',
+      ':is([data-popup-open])': colors.accent,
+      ':hover': {
+        default: null,
+        '@media (hover: hover)': colors.accent,
+      },
+    },
+    paddingInline: '0.625rem',
+    fontSize: '13px',
+    whiteSpace: 'nowrap',
+    color: colors.mutedForeground,
+    boxShadow: {
+      default: 'none',
+      ':focus-visible': `inset 0 0 0 2px ${colors.ring}`,
+    },
+    transitionProperty: 'color, box-shadow',
+    transitionTimingFunction: 'cubic-bezier(0.25, 0.1, 0.25, 1)',
+    transitionDuration: '200ms',
+    outlineStyle: 'none',
+  },
+  roundPill: {
+    maxWidth: '15rem',
     borderRadius: 'calc(infinity * 1px)',
     backgroundColor: {
       default: colors.background,
@@ -272,17 +308,11 @@ const styles = stylex.create({
       default: '0.875rem',
       '@media (min-width: 48rem)': '0.75rem',
     },
-    fontSize: '13px',
-    whiteSpace: 'nowrap',
     color: `color-mix(in oklab, ${colors.foreground} 85%, transparent)`,
     boxShadow: {
       default: `inset 0 0 0 1px ${colors.border}`,
       ':focus-visible': `0 0 0 2px ${colors.ring}, inset 0 0 0 1px ${colors.border}`,
     },
-    transitionProperty: 'color, box-shadow',
-    transitionTimingFunction: 'cubic-bezier(0.25, 0.1, 0.25, 1)',
-    transitionDuration: '200ms',
-    outlineStyle: 'none',
   },
   filterPillActive: {
     backgroundColor: {
@@ -295,10 +325,6 @@ const styles = stylex.create({
     },
     fontWeight: 700,
     color: colors.infoForeground,
-    boxShadow: {
-      default: `inset 0 0 0 1px color-mix(in oklab,${colors.primary} 35%,transparent)`,
-      ':focus-visible': `0 0 0 2px ${colors.ring}, inset 0 0 0 1px color-mix(in oklab,${colors.primary} 35%,transparent)`,
-    },
   },
   filterFacetPopoverContent: {
     width: '20rem',
@@ -415,6 +441,24 @@ const styles = stylex.create({
   databasePillLayers: {
     width: '0.875rem',
     height: '0.875rem',
+  },
+  flatDatabase: {
+    maxWidth: 'min(16rem, calc(100vw - 9rem))',
+    borderRadius: '7px',
+    backgroundColor: {
+      default: 'transparent',
+      ':active': colors.accent,
+      ':hover': {
+        default: null,
+        '@media (hover: hover)': colors.accent,
+      },
+      ':is([data-popup-open])': colors.accent,
+    },
+    color: colors.foreground,
+    paddingInline: '0.625rem',
+  },
+  flatDatabaseIcon: {
+    color: colors.mutedForeground,
   },
   databasePillIcon: {
     color: `color-mix(in oklab, ${colors.background} 70%, transparent)`,

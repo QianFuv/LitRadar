@@ -574,25 +574,49 @@ async function refreshesHighlightsForQueryChanges(): Promise<void> {
     { url: '/?q=Fixture' },
   );
   const result = await screen.findByTestId('result-9223361829786370983');
-  expect(Array.from(result.querySelectorAll('span'), (span) => span.textContent)).toEqual([
-    'Fixture',
-    'Fixture',
-  ]);
+  expect(
+    Array.from(
+      result.querySelectorAll('[data-slot="search-highlight"]'),
+      (span) => span.textContent,
+    ),
+  ).toEqual(['Fixture', 'Fixture']);
   view.queryClient.setQueryData(articlePagesQueryKey({ q: 'Updated' }, 'scenario.sqlite'), {
     pages: [createArticlePage([article])],
     pageParams: [null],
   });
   await userEvent.setup().click(screen.getByRole('button', { name: 'Change highlight query' }));
   await waitFor(() =>
-    expect(Array.from(result.querySelectorAll('span'), (span) => span.textContent)).toEqual([
-      'Updated',
-      'Updated',
-    ]),
+    expect(
+      Array.from(
+        result.querySelectorAll('[data-slot="search-highlight"]'),
+        (span) => span.textContent,
+      ),
+    ).toEqual(['Updated', 'Updated']),
   );
   expect(screen.getByTestId('result-9223361829786370983')).toBe(result);
 }
 
 describe('results list', () => {
+  test('shows a late abstract hit in context and names matching fields', async () => {
+    const article = {
+      ...SHARED_ARTICLE,
+      title: 'Study',
+      abstract: 'Introduction '.repeat(100) + 'a needle in context',
+      authors: ['Needle'],
+    };
+    server.use(
+      http.get('http://localhost/api/articles', () =>
+        HttpResponse.json(createArticlePage([article])),
+      ),
+    );
+    await renderResultsList('?q=needle');
+    const result = await screen.findByTestId('result-' + article.article_id);
+    expect(result.querySelector('p')).toHaveTextContent('摘要 · 作者');
+    expect(
+      result.querySelector('[data-match-excerpt] [data-slot="search-highlight"]'),
+    ).toHaveTextContent('needle');
+    expect(result.querySelector('p')).not.toHaveTextContent('Introduction Introduction');
+  });
   test(
     'refreshes mounted article highlights when the query changes',
     refreshesHighlightsForQueryChanges,

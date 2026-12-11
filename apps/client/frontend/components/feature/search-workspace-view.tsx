@@ -3,6 +3,17 @@
  */
 
 import { AnnouncementToasts } from '@/components/announcement-toasts';
+import { useSearch } from '@tanstack/react-router';
+import { useState } from 'react';
+import {
+  useUpdateWorkspaceSearch,
+  WORKSPACE_ROUTE_ID,
+  type WorkspaceSearch,
+} from '@/lib/search-params';
+import { useSelectedDatabase } from '@/lib/selected-database';
+import { useQueryClient } from '@tanstack/react-query';
+import { journalOptionsQuery } from '@/lib/api';
+import { saveFilterChange, searchFacets } from '@/components/feature/search-history';
 import { ReaderPlaceholder } from '@/components/feature/reader-placeholder';
 import { ResultsList } from '@/components/feature/results-list';
 import { SearchBar } from '@/components/feature/search-bar';
@@ -16,15 +27,42 @@ import * as stylex from '@stylexjs/stylex';
  * @returns Search view inside the shared workspace shell.
  */
 export function SearchWorkspaceView() {
+  const database = useSelectedDatabase();
+  const search = useSearch({ from: WORKSPACE_ROUTE_ID });
+  const updateSearch = useUpdateWorkspaceSearch();
+  const queryClient = useQueryClient();
+  const [previous, setPrevious] = useState<{ database: string; search: WorkspaceSearch }>();
+  if (previous && (database !== previous.database || search.q !== previous.search.q)) {
+    setPrevious(undefined);
+  }
+
+  /** Restore the last set of facets while leaving unrelated navigation state intact. */
+  function undoFilter() {
+    if (!previous) return;
+    const filters = searchFacets(previous.search);
+    saveFilterChange(
+      search,
+      filters,
+      database,
+      queryClient.getQueryData(journalOptionsQuery(database).queryKey),
+    );
+    void updateSearch((current) => ({ ...current, ...filters }));
+    setPrevious(undefined);
+  }
+
   return (
     <WorkspaceShell
       listLabel="检索结果"
       emphasis="list"
+      canResize
       shouldAutoSelectFirst
       header={
         <div>
           <SearchBar xstyle={styles.searchWorkspaceViewDivItem} hasSyntaxAssist />
-          <SearchFilters xstyle={styles.searchWorkspaceViewDivItem} />
+          <SearchFilters
+            xstyle={styles.searchWorkspaceViewDivItem}
+            onBeforeChange={(snapshot) => setPrevious({ database, search: snapshot })}
+          />
         </div>
       }
       readerPlaceholder={
@@ -35,7 +73,7 @@ export function SearchWorkspaceView() {
       }
     >
       <AnnouncementToasts />
-      <ResultsList />
+      <ResultsList onUndoFilter={previous ? undoFilter : undefined} />
     </WorkspaceShell>
   );
 }

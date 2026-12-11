@@ -14,6 +14,7 @@ import {
 } from '@/components/feature/article-reader-context';
 import { Button } from '@/components/ui/button';
 import { MobileArticleReader } from '@/components/feature/mobile-article-reader';
+import { ReaderDivider } from '@/components/feature/reader-divider';
 import {
   Dialog,
   DialogClose,
@@ -61,6 +62,7 @@ type WorkspaceShellProps = {
   emphasis?: 'list' | 'reader';
   /** Select the first list item automatically whenever the docked reader is empty. */
   shouldAutoSelectFirst?: boolean;
+  canResize?: boolean;
 };
 
 /**
@@ -119,6 +121,7 @@ export function WorkspaceShell({
   readerPlaceholder,
   emphasis = 'reader',
   shouldAutoSelectFirst = false,
+  canResize = false,
 }: WorkspaceShellProps) {
   const isDocked = useMediaQuery(READER_DOCK_MEDIA_QUERY);
   const [readerNode, setReaderNode] = useState<HTMLElement | null>(null);
@@ -253,6 +256,7 @@ export function WorkspaceShell({
           )}
         </section>
 
+        {isDocked && canResize && <ReaderDivider />}
         {isDocked && (
           <section
             ref={deskRef}

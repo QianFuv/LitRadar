@@ -7,7 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, X } from '@/components/ui/animated-icons';
 import { useSearch } from '@tanstack/react-router';
 import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual';
-import { useImperativeHandle, useRef, useState, type RefObject } from 'react';
+import { useId, useImperativeHandle, useRef, useState, type RefObject } from 'react';
 
 import {
   DatabasePill,
@@ -75,8 +75,14 @@ import {
   withJournalRatings,
   type JournalRatingKey,
 } from '@/lib/journal-ratings';
-import { useUpdateWorkspaceSearch, WORKSPACE_ROUTE_ID } from '@/lib/search-params';
+import {
+  useUpdateWorkspaceSearch,
+  WORKSPACE_ROUTE_ID,
+  type WorkspaceSearch,
+} from '@/lib/search-params';
 import { setSelectedDatabase, useActiveDatabase } from '@/lib/selected-database';
+import { useMediaQuery } from '@/lib/use-media-query';
+import { ratingLabels, saveFilterChange } from '@/components/feature/search-history';
 import * as stylex from '@stylexjs/stylex';
 import { colors, lineHeights } from '@/lib/theme.stylex';
 
@@ -118,14 +124,74 @@ function DateSegmentSelect({ ariaLabel, value, options, onChange }: DateSegmentS
 }
 
 /**
- * Render database selection, publication time, ratings, journals, and areas as filter pills.
+ * Keep the database visible and expose all filters behind one disclosure on narrow screens.
  *
  * @param props - Optional layout styles.
  * @returns Search filter bar.
  */
-export function SearchFilters({ xstyle }: { xstyle?: stylex.StyleXStyles }) {
-  const state = useSearchFilterState();
+export function SearchFilters({
+  xstyle,
+  onBeforeChange,
+}: {
+  xstyle?: stylex.StyleXStyles;
+  onBeforeChange?: (search: WorkspaceSearch) => void;
+}) {
+  const state = useSearchFilterState(onBeforeChange);
   const { appliedFilterCount, handleClearAll } = state;
+  const isCompact = useMediaQuery('(width < 40rem)');
+  const [isExpanded, setIsExpanded] = useState(false);
+  const choicesId = useId();
+  const controls = (
+    <>
+      <TimeFacet state={state} />
+      {renderRatingFacet(state)}
+      <JournalFacet state={state} />
+      <AreaFacet state={state} />
+      {appliedFilterCount > 0 && (
+        <button
+          type="button"
+          title="清空全部筛选"
+          {...stylex.props(styles.searchFiltersButton)}
+          onClick={handleClearAll}
+        >
+          <X xstyle={styles.searchFiltersX} aria-hidden="true" />
+          清除筛选
+        </button>
+      )}
+    </>
+  );
+
+  if (isCompact) {
+    return (
+      <fieldset aria-label="筛选条件" {...stylex.props(styles.layoutFreeGroup)}>
+        <div {...stylex.props(xstyle)}>
+          <div {...stylex.props(styles.mobileHeader)}>
+            {renderDatabaseFacet(state)}
+            <button
+              type="button"
+              aria-controls={choicesId}
+              aria-expanded={isExpanded}
+              aria-label={`筛选（${appliedFilterCount}）`}
+              {...stylex.props(filterPillStyles(appliedFilterCount > 0, true))}
+              onClick={() => setIsExpanded(!isExpanded)}
+            >
+              筛选
+              {appliedFilterCount > 0 && <span>{appliedFilterCount}</span>}
+              <ChevronDown
+                aria-hidden="true"
+                xstyle={[styles.renderRatingFacetChevronDown, isExpanded && styles.expanded]}
+              />
+            </button>
+          </div>
+          <div id={choicesId} hidden={!isExpanded}>
+            {isExpanded && (
+              <HoverHighlightGroup xstyle={styles.mobileChoices}>{controls}</HoverHighlightGroup>
+            )}
+          </div>
+        </div>
+      </fieldset>
+    );
+  }
 
   return (
     <fieldset aria-label="筛选条件" {...stylex.props(styles.layoutFreeGroup)}>
@@ -134,21 +200,7 @@ export function SearchFilters({ xstyle }: { xstyle?: stylex.StyleXStyles }) {
           <HoverHighlightGroup xstyle={styles.searchFiltersRow}>
             {renderDatabaseFacet(state)}
             <span {...stylex.props(styles.searchFiltersSpan)} aria-hidden="true" />
-            <TimeFacet state={state} />
-            {renderRatingFacet(state)}
-            <JournalFacet state={state} />
-            <AreaFacet state={state} />
-            {appliedFilterCount > 0 && (
-              <button
-                type="button"
-                title="清空全部筛选"
-                {...stylex.props(styles.searchFiltersButton)}
-                onClick={handleClearAll}
-              >
-                <X xstyle={styles.searchFiltersX} aria-hidden="true" />
-                清除筛选
-              </button>
-            )}
+            {controls}
           </HoverHighlightGroup>
         </div>
       </ScrollFade>
@@ -157,10 +209,17 @@ export function SearchFilters({ xstyle }: { xstyle?: stylex.StyleXStyles }) {
 }
 
 /** Own filter queries, URL state, and change handlers for the search filter pills. */
-function useSearchFilterState() {
+function useSearchFilterState(onBeforeChange?: (search: WorkspaceSearch) => void) {
   const { user } = useAuth();
   const search = useSearch({ from: WORKSPACE_ROUTE_ID });
-  const updateSearch = useUpdateWorkspaceSearch();
+  const navigate = useUpdateWorkspaceSearch();
+
+  /** Capture the previous filters before replacing this URL entry. */
+  function updateSearch(change: (current: WorkspaceSearch) => WorkspaceSearch) {
+    onBeforeChange?.(search);
+    saveFilterChange(search, change(search), activeDb, journalOptions);
+    return navigate(change);
+  }
 
   const areas = search.area ?? [];
   const journalIds = search.journal_id ?? [];
@@ -211,7 +270,7 @@ function useSearchFilterState() {
   /** Keep the submitted query while clearing filters scoped to the previous database. */
   const handleDatabaseChange = (dbName: string) => {
     setSelectedDatabase(dbName);
-    void updateSearch((current) => ({ q: current.q }));
+    void navigate((current) => ({ q: current.q }));
   };
 
   const handleClearRatings = () => {
@@ -337,6 +396,7 @@ function renderDatabaseFacet(state: SearchFilterState) {
     >
       <DatabasePill
         ariaLabel="检索数据库"
+        isFlat
         databases={databases ?? []}
         value={activeDb}
         onChange={handleDatabaseChange}
@@ -526,7 +586,7 @@ function renderRatingFacet(state: SearchFilterState) {
   const { visibleText, accessibleName } = getFilterPillText(
     '期刊评级',
     isActive,
-    `评级 · ${ratingSelectionCount}`,
+    ratingLabels(ratings).join(' · '),
     `已选 ${ratingSelectionCount} 项`,
   );
 
@@ -538,9 +598,9 @@ function renderRatingFacet(state: SearchFilterState) {
     >
       <MultiSelectTrigger
         aria-label={accessibleName}
-        title={accessibleName}
+        title={isActive ? visibleText : accessibleName}
         data-active={isActive ? 'true' : 'false'}
-        {...stylex.props(filterPillStyles(isActive))}
+        {...stylex.props(filterPillStyles(isActive, true))}
         {...hoverHighlightItemProps}
       >
         <span {...stylex.props(styles.renderRatingFacetSpan)}>
@@ -779,7 +839,7 @@ function JournalFacet({ state }: { state: SearchFilterState }) {
         aria-label={accessibleName}
         title={accessibleName}
         data-active={isActive ? 'true' : 'false'}
-        {...stylex.props(filterPillStyles(isActive))}
+        {...stylex.props(filterPillStyles(isActive, true))}
         {...hoverHighlightItemProps}
       >
         <FilterPillLabel text={visibleText} />
@@ -853,7 +913,7 @@ function AreaFacet({ state }: { state: SearchFilterState }) {
         aria-label={accessibleName}
         title={accessibleName}
         data-active={isActive ? 'true' : 'false'}
-        {...stylex.props(filterPillStyles(isActive))}
+        {...stylex.props(filterPillStyles(isActive, true))}
         {...hoverHighlightItemProps}
       >
         <FilterPillLabel text={visibleText} />
@@ -975,6 +1035,20 @@ const styles = stylex.create({
   dateSegmentSelectSelectItem: {
     fontVariantNumeric: 'tabular-nums',
   },
+  mobileHeader: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  mobileChoices: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+    gap: '0.375rem',
+    marginTop: '0.375rem',
+  },
+  expanded: {
+    rotate: '180deg',
+  },
   searchFiltersDiv: {
     marginInline: {
       default: '-1rem',
@@ -1016,7 +1090,7 @@ const styles = stylex.create({
     flexShrink: 0,
     alignItems: 'center',
     gap: '0.25rem',
-    borderRadius: 'calc(infinity * 1px)',
+    borderRadius: '7px',
     paddingInline: '0.625rem',
     fontSize: '13px',
     color: {
@@ -1049,7 +1123,7 @@ const styles = stylex.create({
       '@media (min-width: 48rem)': '2rem',
     },
     width: '10rem',
-    borderRadius: 'calc(infinity * 1px)',
+    borderRadius: '7px',
   },
   timeFacetSkeleton: {
     margin: '0.5rem',

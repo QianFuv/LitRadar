@@ -3,7 +3,9 @@
  */
 
 import { useSearch } from '@tanstack/react-router';
-import { z } from 'zod';
+import { useQueryClient } from '@tanstack/react-query';
+import { databasesQuery, journalOptionsQuery } from '@/lib/api';
+import { setSelectedDatabase, useSelectedDatabase } from '@/lib/selected-database';
 import { Input } from '@/components/ui/input';
 import { Search, X, Clock, SlidersHorizontal, Wand2 } from '@/components/ui/animated-icons';
 import { Button } from '@/components/ui/button';
@@ -12,11 +14,15 @@ import { Highlight, HighlightItem } from '@animate-ui/react/primitives/effects/h
 import { SearchBuilderDialog } from '@/components/feature/search-builder-dialog';
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-  readLocalStorageValue,
-  removeLocalStorageValue,
-  writeLocalStorageValue,
-  parseStoredJson,
-} from '@/lib/browser-storage';
+  articleSearchEntry,
+  clearSearchHistory,
+  getSearchHistory,
+  historyKey,
+  historyLabels,
+  saveSearchHistory,
+  searchFacets,
+  type SearchEntry,
+} from '@/components/feature/search-history';
 import { useUpdateWorkspaceSearch, WORKSPACE_ROUTE_ID } from '@/lib/search-params';
 import { WORKSPACE_SEARCH_ATTRIBUTE } from '@/components/feature/article-reader-context';
 import {
@@ -45,91 +51,7 @@ import * as stylex from '@stylexjs/stylex';
 import { searchMarker } from '@/lib/markers.stylex';
 import { colors, lineHeights, shadows } from '@/lib/theme.stylex';
 
-const SEARCH_HISTORY_KEY = 'litradar:v1:search_history';
-const LEGACY_SEARCH_HISTORY_KEY = 'search_history';
-const MAX_HISTORY_ITEMS = 10;
-const SEARCH_HISTORY_SCHEMA = z.array(z.string());
 const SEARCH_HISTORY_OPTION_ID_PREFIX = 'search-history-listbox';
-
-/**
- * Parse and validate serialized search history.
- *
- * @param value - Serialized history value.
- * @returns Search history or null when invalid.
- */
-function parseSearchHistory(value: string): string[] | null {
-  return parseStoredJson(value, SEARCH_HISTORY_SCHEMA);
-}
-
-/**
- * Read validated search history from local storage.
- *
- * @returns Stored search history or an empty list.
- */
-function getSearchHistory(): string[] {
-  const history = readLocalStorageValue(SEARCH_HISTORY_KEY);
-  if (history) {
-    const parsedHistory = parseSearchHistory(history);
-    if (parsedHistory) {
-      return parsedHistory;
-    }
-    removeLocalStorageValue(SEARCH_HISTORY_KEY);
-    return [];
-  }
-  const legacyHistory = readLocalStorageValue(LEGACY_SEARCH_HISTORY_KEY);
-  if (!legacyHistory) {
-    return [];
-  }
-  const parsedLegacyHistory = parseSearchHistory(legacyHistory);
-  if (parsedLegacyHistory) {
-    writeLocalStorageValue(SEARCH_HISTORY_KEY, JSON.stringify(parsedLegacyHistory));
-    removeLocalStorageValue(LEGACY_SEARCH_HISTORY_KEY);
-    return parsedLegacyHistory;
-  }
-  removeLocalStorageValue(LEGACY_SEARCH_HISTORY_KEY);
-  return [];
-}
-
-/**
- * Persist validated search history.
- *
- * @param history - Search history entries.
- */
-function writeSearchHistory(history: string[]): void {
-  writeLocalStorageValue(SEARCH_HISTORY_KEY, JSON.stringify(history));
-  removeLocalStorageValue(LEGACY_SEARCH_HISTORY_KEY);
-}
-
-/**
- * Remove all known search history storage keys.
- */
-function removeSearchHistory(): void {
-  removeLocalStorageValue(SEARCH_HISTORY_KEY);
-  removeLocalStorageValue(LEGACY_SEARCH_HISTORY_KEY);
-}
-
-/**
- * Save a search query to local history.
- *
- * @param query - Query text.
- */
-function saveSearchHistory(query: string): void {
-  if (!query.trim()) return;
-
-  const history = getSearchHistory();
-  const trimmedQuery = query.trim();
-  const filtered = history.filter((item) => item !== trimmedQuery);
-  const newHistory = [trimmedQuery, ...filtered].slice(0, MAX_HISTORY_ITEMS);
-
-  writeSearchHistory(newHistory);
-}
-
-/**
- * Clear stored search history.
- */
-function clearSearchHistory(): void {
-  removeSearchHistory();
-}
 
 type SearchBarProps = {
   xstyle?: stylex.StyleXStyles;
@@ -141,7 +63,7 @@ type SearchBarProps = {
 };
 
 type SearchAssistOption =
-  | { kind: 'history'; id: string; index: number; query: string }
+  | { kind: 'history'; id: string; entry: SearchEntry }
   | { kind: 'rewrite'; id: string; suggestion: SearchRewriteSuggestion }
   | { kind: 'builder'; id: string };
 
@@ -169,16 +91,15 @@ function getAssistOptionId(option: SearchAssistOption): string {
  */
 function buildAssistOptions(
   draft: string,
-  history: readonly string[],
+  history: readonly SearchEntry[],
   hasSyntaxAssist: boolean,
 ): SearchAssistOption[] {
   const text = draft.trim();
   if (!hasSyntaxAssist) {
-    return history.map((query, index) => ({
+    return history.map((entry, index) => ({
       kind: 'history',
       id: `${SEARCH_HISTORY_OPTION_ID_PREFIX}-option-${index}`,
-      index,
-      query,
+      entry,
     }));
   }
   const rewrites: SearchAssistOption[] = buildRewriteSuggestions(text)
@@ -190,15 +111,14 @@ function buildAssistOptions(
     }));
   const needle = text.toLocaleLowerCase();
   const matchingHistory = text
-    ? history.filter((query) => query !== text && query.toLocaleLowerCase().includes(needle))
+    ? history.filter(({ query }) => query.toLocaleLowerCase().includes(needle))
     : history;
   const historyOptions: SearchAssistOption[] = matchingHistory
-    .slice(0, text ? MAX_ASSIST_HISTORY_ITEMS : MAX_HISTORY_ITEMS)
-    .map((query, index) => ({
+    .slice(0, text ? MAX_ASSIST_HISTORY_ITEMS : undefined)
+    .map((entry, index) => ({
       kind: 'history',
       id: `${SEARCH_HISTORY_OPTION_ID_PREFIX}-option-${index}`,
-      index,
-      query,
+      entry,
     }));
   const builder: SearchAssistOption = { kind: 'builder', id: `${ASSIST_OPTION_ID_PREFIX}-builder` };
   return [...rewrites, ...historyOptions, builder];
@@ -222,11 +142,16 @@ export function SearchBar({
   queryParam = 'q',
   hasSyntaxAssist = false,
 }: SearchBarProps) {
-  const q = useSearch({ from: WORKSPACE_ROUTE_ID, select: (search) => search[queryParam] ?? '' });
+  const search = useSearch({ from: WORKSPACE_ROUTE_ID });
+  const q = search[queryParam] ?? '';
+  const isWeekly = queryParam === 'weekly_q';
+  const database = useSelectedDatabase();
+  const queryClient = useQueryClient();
   const updateSearch = useUpdateWorkspaceSearch();
   const [inputValue, setInputValue] = useState(q);
   const [previousQuery, setPreviousQuery] = useState(q);
-  const [searchHistory, setSearchHistory] = useState<string[]>([]);
+  const [searchHistory, setSearchHistory] = useState<SearchEntry[]>([]);
+  const [isDatabaseUnavailable, setIsDatabaseUnavailable] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [canHighlightOnOpen, setCanHighlightOnOpen] = useState(true);
   const [highlightedOptionId, setHighlightedOptionId] = useState<string | null>(null);
@@ -239,6 +164,7 @@ export function SearchBar({
   if (q !== previousQuery) {
     setPreviousQuery(q);
     setInputValue(q);
+    setIsDatabaseUnavailable(false);
     if (hasSyntaxAssist) {
       setStoredBuilder(readStoredSearchBuilder());
     }
@@ -287,15 +213,39 @@ export function SearchBar({
   /**
    * Commit a supplied query or the current draft, including an empty value.
    *
-   * @param query - Optional explicit history value.
+   * @param query - Optional supplied text.
+   * @param entry - Previously submitted search to restore.
    */
-  const handleSearch = (query?: string) => {
+  const handleSearch = (query?: string, entry?: SearchEntry) => {
     const searchQuery = (query ?? inputValue).trim();
     setInputValue(searchQuery);
-    void updateSearch((search) => ({ ...search, [queryParam]: searchQuery || undefined }));
+    const restored = !isWeekly && entry?.database && entry.filters ? entry : undefined;
+    if (restored?.database && restored.database !== database) {
+      if (!queryClient.getQueryData(databasesQuery().queryKey)?.includes(restored.database)) {
+        setIsDatabaseUnavailable(true);
+        closeHistory();
+        return;
+      }
+      setSelectedDatabase(restored.database);
+    }
+    setIsDatabaseUnavailable(false);
+    const filters = restored?.filters && searchFacets(restored.filters);
+    void updateSearch((current) => ({
+      ...current,
+      ...filters,
+      [queryParam]: searchQuery || undefined,
+    }));
     if (searchQuery) {
-      saveSearchHistory(searchQuery);
-      setSearchHistory(getSearchHistory());
+      const submitted = isWeekly
+        ? { query: searchQuery }
+        : (restored ??
+          articleSearchEntry(
+            searchQuery,
+            search,
+            database,
+            queryClient.getQueryData(journalOptionsQuery(database).queryKey),
+          ));
+      setSearchHistory(saveSearchHistory(submitted, isWeekly, entry && historyKey(entry)));
     }
     closeHistory();
   };
@@ -309,7 +259,7 @@ export function SearchBar({
    */
   const applyOption = (option: SearchAssistOption) => {
     if (option.kind === 'history') {
-      handleSearch(option.query);
+      handleSearch(option.entry.query, option.entry);
       return;
     }
     if (option.kind === 'rewrite') {
@@ -377,7 +327,7 @@ export function SearchBar({
       return;
     }
     if (eventDetails.reason === 'input-change' && !hasSyntaxAssist) return;
-    const loadedHistory = getSearchHistory();
+    const loadedHistory = getSearchHistory(isWeekly);
     setSearchHistory(loadedHistory);
     if (buildAssistOptions(inputValue, loadedHistory, hasSyntaxAssist).length > 0) {
       setShowHistory(true);
@@ -395,6 +345,7 @@ export function SearchBar({
     eventDetails: Autocomplete.Root.ChangeEventDetails,
   ) => {
     if (eventDetails.reason === 'item-press') return;
+    setIsDatabaseUnavailable(false);
     setInputValue(value);
     if (eventDetails.reason === 'input-change') {
       setCanHighlightOnOpen(false);
@@ -406,7 +357,7 @@ export function SearchBar({
    * Clear persisted search history and retain focus in the search input.
    */
   const handleClearHistory = () => {
-    clearSearchHistory();
+    clearSearchHistory(isWeekly);
     setSearchHistory([]);
     if (!hasSyntaxAssist) {
       closeHistory();
@@ -433,6 +384,11 @@ export function SearchBar({
     <HighlightItem key={option.id} value={option.id}>
       <Autocomplete.Item
         value={option}
+        aria-label={
+          option.kind === 'history'
+            ? [option.entry.query, ...historyLabels(option.entry)].join(' ')
+            : undefined
+        }
         {...stylex.props(styles.renderOptionButtonButton, stylex.defaultMarker(), optionXstyle)}
         onClick={() => applyOption(option)}
       >
@@ -565,8 +521,8 @@ export function SearchBar({
                                     <MotionPresence>
                                       {historyOptions.map((option) => (
                                         <MotionDiv
-                                          key={option.query}
-                                          data-motion-history-key={option.query}
+                                          key={historyKey(option.entry)}
+                                          data-motion-history-key={option.entry.query}
                                           variants={SWAP_VARIANTS}
                                           initial="hidden"
                                           animate="visible"
@@ -575,8 +531,25 @@ export function SearchBar({
                                           {renderOptionButton(
                                             option,
                                             <>
-                                              <span {...stylex.props(styles.searchBarSpan4)}>
-                                                {option.query}
+                                              <span {...stylex.props(styles.historyEntry)}>
+                                                <span {...stylex.props(styles.searchBarSpan4)}>
+                                                  {option.entry.query}
+                                                </span>
+                                                {option.entry.database && (
+                                                  <span {...stylex.props(styles.historyLabels)}>
+                                                    {historyLabels(option.entry).map(
+                                                      (label, index) => (
+                                                        <span
+                                                          key={index}
+                                                          title={label}
+                                                          {...stylex.props(styles.historyTag)}
+                                                        >
+                                                          {label}
+                                                        </span>
+                                                      ),
+                                                    )}
+                                                  </span>
+                                                )}
                                               </span>
                                               <Search
                                                 aria-hidden="true"
@@ -686,6 +659,11 @@ export function SearchBar({
             </Button>
           )}
         </form>
+        {isDatabaseUnavailable && (
+          <output {...stylex.props(styles.searchBarP)}>
+            原数据库暂不可用，已填入检索词。点击搜索可在当前数据库检索。
+          </output>
+        )}
       </search>
       {appliedConditions.length > 0 && (
         <ul aria-label="已应用的检索条件" {...stylex.props(styles.searchBarUl)}>
@@ -975,6 +953,28 @@ const styles = stylex.create({
         '@media (hover: hover)': colors.accentForeground,
       },
     },
+  },
+  historyEntry: {
+    display: 'grid',
+    gap: '0.25rem',
+    flex: '1',
+    minWidth: '0px',
+  },
+  historyLabels: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: '0.25rem',
+    minWidth: '0px',
+    fontSize: '11.5px',
+    color: colors.mutedForeground,
+  },
+  historyTag: {
+    backgroundColor: colors.muted,
+    borderRadius: '4px',
+    paddingInline: '0.375rem',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
   },
   searchBarSpan4: {
     minWidth: '0px',

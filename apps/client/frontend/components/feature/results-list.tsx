@@ -23,7 +23,11 @@ import { Button } from '@/components/ui/button';
 import { useMemo, type ComponentProps, type ReactNode } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { getMonthRangeDateBounds } from '@/lib/article-filters';
-import { useFtsHighlighter } from '@/lib/fts-highlight';
+import {
+  useFtsHighlighter,
+  createFtsHighlightPattern,
+  parseFtsHighlightTerms,
+} from '@/lib/fts-highlight';
 import { useActiveDatabase } from '@/lib/selected-database';
 import { useFavoriteChecks } from '@/components/feature/use-favorite-checks';
 import {
@@ -41,15 +45,47 @@ type HighlightedArticleCardProps = Omit<
   'title' | 'preview'
 > & {
   highlightText: (text: string | null | undefined) => ReactNode;
+  pattern: RegExp | null;
 };
 
 /** Retain each article's highlights while later pages and favorite state change. */
-function HighlightedArticleCard({ highlightText, ...props }: HighlightedArticleCardProps) {
-  const { title, abstract } = props.article;
-  const highlighted = useMemo(
-    () => ({ title: highlightText(title), preview: highlightText(abstract) }),
-    [title, abstract, highlightText],
-  );
+function HighlightedArticleCard({ highlightText, pattern, ...props }: HighlightedArticleCardProps) {
+  const { title, abstract, authors, doi, pmid } = props.article;
+  const highlighted = useMemo(() => {
+    const renderedTitle = highlightText(title);
+    if (!pattern) return { title: renderedTitle, preview: abstract };
+    const index = abstract?.search(pattern) ?? -1;
+    const hasDoi = doi && doi.search(pattern) >= 0;
+    const hasPmid = pmid && pmid.search(pattern) >= 0;
+    const fields = [
+      title && title.search(pattern) >= 0 && '标题',
+      index >= 0 && '摘要',
+      authors?.some((author) => author.search(pattern) >= 0) && '作者',
+      hasDoi && 'DOI',
+      hasPmid && 'PMID',
+    ].filter(Boolean);
+    if (!fields.length) return { title: renderedTitle, preview: abstract };
+    const start = Math.max(0, index - 10);
+    const excerpt =
+      index >= 0 && abstract
+        ? (start ? '…' : '') +
+          abstract.slice(start, start + 240) +
+          (abstract.length > start + 240 ? '…' : '')
+        : hasDoi
+          ? doi
+          : hasPmid
+            ? pmid
+            : abstract;
+    return {
+      title: renderedTitle,
+      preview: (
+        <span data-match-excerpt={index >= 0 ? '' : undefined}>
+          <span {...stylex.props(styles.matchLabel)}>{fields.join(' · ')}</span>{' '}
+          {highlightText(excerpt)}
+        </span>
+      ),
+    };
+  }, [title, abstract, authors, doi, pmid, highlightText, pattern]);
   return <ArticleDialogCard {...props} title={highlighted.title} preview={highlighted.preview} />;
 }
 
@@ -98,11 +134,11 @@ function validateArticlePageCursor(
  *
  * @returns Article rows and pagination sentinels.
  */
-export function ResultsList() {
+export function ResultsList({ onUndoFilter }: { onUndoFilter?: () => void }) {
   const state = useResultsViewState();
   const { favoriteStateError, retryFavoriteChecks } = state;
   const { resultContent, resultAnnouncement, resultAnnouncementRole, resultState } =
-    getResultsPresentation(state);
+    getResultsPresentation(state, onUndoFilter);
   return (
     <div>
       <p
@@ -219,6 +255,7 @@ function useResultsViewState() {
   } = useFavoriteChecks(visibleArticleIds, currentDb, user?.id);
 
   const highlightText = useFtsHighlighter(q);
+  const pattern = useMemo(() => createFtsHighlightPattern(parseFtsHighlightTerms(q)), [q]);
 
   const prefetchThreshold = 25;
   const prefetchIndex = Math.max(0, visibleArticles.length - prefetchThreshold);
@@ -238,12 +275,13 @@ function useResultsViewState() {
     favoriteStateError,
     retryFavoriteChecks,
     highlightText,
+    pattern,
     prefetchIndex,
   };
 }
 type ResultsViewState = ReturnType<typeof useResultsViewState>;
 /** Preserve error, loading, empty and result presentation and the single announcement. */
-function getResultsPresentation(state: ResultsViewState) {
+function getResultsPresentation(state: ResultsViewState, onUndoFilter?: () => void) {
   const {
     user,
     currentDb,
@@ -288,6 +326,13 @@ function getResultsPresentation(state: ResultsViewState) {
       <StateMessage
         isLive={false}
         title="未找到文章。"
+        action={
+          onUndoFilter && (
+            <Button variant="outline" onClick={onUndoFilter}>
+              撤销上一次筛选
+            </Button>
+          )
+        }
         description="请尝试调整搜索词、数据库或筛选条件。"
       />
     );
@@ -311,6 +356,7 @@ function getResultsPresentation(state: ResultsViewState) {
                 article={article}
                 dbName={currentDb}
                 highlightText={highlightText}
+                pattern={state.pattern}
                 initialFolderIds={
                   favoriteChecksByArticle[article.article_id]?.map((item) => item.folder_id) ?? []
                 }
@@ -395,6 +441,12 @@ function getResultsArticleQuery(
 }
 
 const styles = stylex.create({
+  matchLabel: {
+    color: colors.infoForeground,
+    fontSize: '11px',
+    fontWeight: 700,
+    marginRight: '0.25rem',
+  },
   resultsListP: {
     position: 'absolute',
     width: '1px',
