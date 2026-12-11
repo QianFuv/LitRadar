@@ -208,9 +208,10 @@ function useSearchFilterState() {
     enabled: canQueryDatabase,
   });
 
+  /** Keep the submitted query while clearing filters scoped to the previous database. */
   const handleDatabaseChange = (dbName: string) => {
     setSelectedDatabase(dbName);
-    void updateSearch(() => ({}));
+    void updateSearch((current) => ({ q: current.q }));
   };
 
   const handleClearRatings = () => {

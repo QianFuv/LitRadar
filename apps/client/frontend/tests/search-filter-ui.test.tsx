@@ -547,6 +547,9 @@ async function selectsRatingsAndClearsThemWhenChangingDatabase(): Promise<void> 
   await user.keyboard('{End}{Enter}');
   await waitFor(() => expect(readSelectedDatabase()).toBe('ccf.sqlite'));
   await waitFor(() => expect(getFilterPill('期刊评级')).toBeInTheDocument());
+  expect(screen.getByTestId('retained-query')).toHaveTextContent('retained');
+  expect(getFilterPill('领域')).toBeInTheDocument();
+  expect(getFilterPill('期刊')).toBeInTheDocument();
   ratingPanel = await openFilterPanel(user, /^期刊评级/);
   await waitFor(() =>
     expect(within(ratingPanel).getByText('当前数据库暂无期刊评级信息。')).toBeVisible(),
