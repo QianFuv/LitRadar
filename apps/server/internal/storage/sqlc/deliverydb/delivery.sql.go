@@ -1075,6 +1075,64 @@ func (q *Queries) ReadyItemID(ctx context.Context, db DBTX, arg ReadyItemIDParam
 	return id, err
 }
 
+const RecentRecommendationBatches = `-- name: RecentRecommendationBatches :many
+SELECT i.id, i.finished_at, i.status, i.result_json, r.db_name, r.workflow, r.user_id AS run_user_id
+FROM delivery_run_items AS i
+JOIN delivery_runs AS r ON r.id = i.delivery_run_id
+WHERE i.user_id = ? AND i.item_kind = 'subscriber'
+  AND i.status IN ('succeeded','unknown') AND i.result_json IS NOT NULL
+  AND r.mode = 'execute' AND r.db_name IS NOT NULL AND r.trigger_kind = 'scheduled'
+  AND (r.user_id IS NULL OR r.user_id = i.user_id)
+  AND CASE WHEN json_valid(i.result_json) THEN json_array_length(i.result_json, '$.selected_article_ids') END > 0
+ORDER BY i.finished_at DESC, i.id DESC
+LIMIT 20
+`
+
+type RecentRecommendationBatchesParams struct {
+	UserID *sqlite.Integer
+}
+
+type RecentRecommendationBatchesRow struct {
+	ID         sqlite.Integer
+	FinishedAt *sqlite.Number
+	Status     sqlite.Text
+	ResultJSON *sqlite.Text
+	DBName     *sqlite.Text
+	Workflow   sqlite.Text
+	RunUserID  *sqlite.Integer
+}
+
+func (q *Queries) RecentRecommendationBatches(ctx context.Context, db DBTX, arg RecentRecommendationBatchesParams) ([]RecentRecommendationBatchesRow, error) {
+	rows, err := db.QueryContext(ctx, RecentRecommendationBatches, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RecentRecommendationBatchesRow{}
+	for rows.Next() {
+		var i RecentRecommendationBatchesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FinishedAt,
+			&i.Status,
+			&i.ResultJSON,
+			&i.DBName,
+			&i.Workflow,
+			&i.RunUserID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const ReleaseDedupe = `-- name: ReleaseDedupe :execresult
 DELETE FROM delivery_dedupe WHERE delivery_run_id=? AND status='reserved'
 `

@@ -529,6 +529,11 @@ func Describe(binding Operation) (huma.Operation, error) {
 		operation.Tags = []string{"favorites"}
 		operation.Summary = "Set read and basket flags independently."
 		operation.Security = []map[string][]string{{"bearer_auth": {}}, {"session_cookie": {}}}
+	case "list_recommendation_batches":
+		operation.DefaultStatus = 200
+		operation.Tags = []string{"tracking"}
+		operation.Summary = "List recent recommendation batches for the signed-in user."
+		operation.Security = []map[string][]string{{"bearer_auth": {}}, {"session_cookie": {}}}
 	case "list_relation_graph_favorites":
 		operation.DefaultStatus = 200
 		operation.Tags = []string{"favorites"}

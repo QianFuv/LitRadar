@@ -26,6 +26,7 @@ type trackingStatusResponse struct {
 
 func (handlers *trackingHandlers) routes() []route {
 	return []route{
+		handlers.radarRoute(),
 		typedRoute(openapi.Operation{Method: "GET", Path: "/api/tracking/status", ID: "status"}, func(ctx context.Context, input *StatusInput) (*output[trackingStatusResponse], error) {
 			current, failure := handlers.authenticator.requireUser(input.request)
 			if failure != nil {

@@ -79,6 +79,9 @@ func (engine *deliveryEngine) buildPlan(ctx context.Context, config RunConfig, l
 	}
 	writes := favoriteWrites(config, request.Subscriber, ids)
 	plan := SubscriberPlan{SubscriberID: request.Subscriber.SubscriberID, DeliveryMethod: request.Subscriber.DeliveryMethod, Status: "ok", SelectedArticleIds: ids, FavoriteWrites: writes, FolderSyncedCount: uint64(len(writes))}
+	if config.Mode == store.RunModeExecute {
+		plan.summary = strings.TrimSpace(selection.Summary)
+	}
 	if config.Workflow == store.WorkflowNotify {
 		plan.MessageTitle = new(recommend.BuildMessageTitle(config.DBName, label))
 		plan.MessageContent = new(recommend.BuildMarkdownContent(config.DBName, label, request.Subscriber, selection.Summary, selection.Accepted, request.CandidatesByID))
@@ -88,7 +91,11 @@ func (engine *deliveryEngine) buildPlan(ctx context.Context, config RunConfig, l
 }
 
 func subscriberResultJSON(plan SubscriberPlan) string {
-	value, _ := resultJSON(map[string]any{"selected_article_ids": plan.SelectedArticleIds, "folder_synced_count": plan.FolderSyncedCount, "message_id": plan.MessageID})
+	result := map[string]any{"selected_article_ids": plan.SelectedArticleIds, "folder_synced_count": plan.FolderSyncedCount, "message_id": plan.MessageID}
+	if plan.summary != "" {
+		result["summary"] = plan.summary
+	}
+	value, _ := resultJSON(result)
 	return value
 }
 

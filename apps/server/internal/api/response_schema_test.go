@@ -160,6 +160,7 @@ func TestOperationSuccessResponsesMatchGeneratedSchemas(t *testing.T) {
 		{"favorites", TestFavoriteLifecycleOwnerIsolationAndExport},
 		{"reading", TestReadingRoutesScopeMarksByAccount},
 		{"reading_export", TestReadingSelectionExport},
+		{"radar", TestRadarRecommendationsStayPrivate},
 		{"graphs", TestRelationGraphFavoriteLifecycle},
 		{"cfp", TestCfpRoutesReadCatalogWithoutIndexAndContinueAliasCursor},
 		{"cnki", TestCnkiRoutesPreserveLifecycleAndClassifiedErrors},

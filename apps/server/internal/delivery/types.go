@@ -55,6 +55,7 @@ type SubscriberPlan struct {
 	FavoriteWrites     []FavoriteWritePlan `json:"favorite_writes"`
 	FolderSyncedCount  uint64              `json:"folder_synced_count"`
 	WouldSendPushplus  bool                `json:"would_send_pushplus"`
+	summary            string
 }
 
 func (plan SubscriberPlan) String() string       { return "SubscriberDeliveryPlan([REDACTED])" }

@@ -171,3 +171,15 @@ DELETE FROM delivery_dedupe WHERE delivery_run_id=? AND status='reserved';
 -- name: ResetClaimedItems :execresult
 UPDATE delivery_run_items SET status='pending',owner_id=NULL,lease_expires_at=NULL,updated_at=?,revision=revision+1 WHERE delivery_run_id=? AND status='claimed';
 
+-- name: RecentRecommendationBatches :many
+SELECT i.id, i.finished_at, i.status, i.result_json, r.db_name, r.workflow, r.user_id AS run_user_id
+FROM delivery_run_items AS i
+JOIN delivery_runs AS r ON r.id = i.delivery_run_id
+WHERE i.user_id = ? AND i.item_kind = 'subscriber'
+  AND i.status IN ('succeeded','unknown') AND i.result_json IS NOT NULL
+  AND r.mode = 'execute' AND r.db_name IS NOT NULL AND r.trigger_kind = 'scheduled'
+  AND (r.user_id IS NULL OR r.user_id = i.user_id)
+  AND CASE WHEN json_valid(i.result_json) THEN json_array_length(i.result_json, '$.selected_article_ids') END > 0
+ORDER BY i.finished_at DESC, i.id DESC
+LIMIT 20;
+
