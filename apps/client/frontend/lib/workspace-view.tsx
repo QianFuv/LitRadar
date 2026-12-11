@@ -4,6 +4,7 @@
 
 export const WORKSPACE_VIEW_IDS = [
   'search',
+  'radar',
   'favorites',
   'weekly-updates',
   'cfp-tracking',

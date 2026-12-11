@@ -251,7 +251,7 @@ async function rendersApplicationFrame(): Promise<void> {
   const navigations = screen.getAllByRole('navigation', { name: '页面导航' });
   expect(navigations).toHaveLength(2);
   for (const navigation of navigations) {
-    expect(within(navigation).getAllByRole('link')).toHaveLength(5);
+    expect(within(navigation).getAllByRole('link')).toHaveLength(6);
     expect(within(navigation).getByRole('link', { name: '文献检索' })).toHaveAttribute('href', '/');
     expect(within(navigation).getByRole('link', { name: /每周更新/ })).toHaveAttribute(
       'href',
@@ -265,7 +265,7 @@ async function rendersApplicationFrame(): Promise<void> {
       'href',
       '/?view=relations',
     );
-    for (const shortLabel of ['检索', '收藏', '周报', '征稿', '关系']) {
+    for (const shortLabel of ['检索', '雷达', '收藏', '周报', '征稿', '关系']) {
       expect(within(navigation).getByText(shortLabel)).toBeVisible();
     }
     expect(within(navigation).getByRole('link', { name: '我的收藏' })).toHaveAttribute(

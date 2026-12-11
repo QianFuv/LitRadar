@@ -10,6 +10,12 @@ import { WORKSPACE_ROUTE_ID } from '@/lib/search-params';
 import type { WorkspaceView } from '@/lib/workspace-view';
 import * as stylex from '@stylexjs/stylex';
 
+/** Personal radar reads existing recommendation batches only on demand. */
+export const RADAR_WORKSPACE = lazyRouteComponent(
+  () => import('@/components/radar/radar-workspace-view'),
+  'RadarWorkspaceView',
+);
+
 /** Favorites workspace, loaded on its first visit. */
 export const FAVORITES_WORKSPACE = lazyRouteComponent(
   () => import('@/components/favorites/favorites-workspace'),
@@ -48,6 +54,7 @@ const ADMIN_CENTER_DIALOG = lazyRouteComponent(
 const LAZY_WORKSPACE_VIEWS: Readonly<
   Partial<Record<WorkspaceView, { preload?: () => Promise<void> | undefined }>>
 > = {
+  radar: RADAR_WORKSPACE,
   favorites: FAVORITES_WORKSPACE,
   'weekly-updates': WEEKLY_UPDATES_VIEW,
   'cfp-tracking': CFP_TRACKING_VIEW,

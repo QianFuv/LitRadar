@@ -11,6 +11,7 @@ import {
   CFP_TRACKING_VIEW,
   FAVORITES_WORKSPACE,
   RELATIONS_WORKSPACE_VIEW,
+  RADAR_WORKSPACE,
   WEEKLY_UPDATES_VIEW,
   WorkspaceViewFallback,
 } from '@/components/shell/lazy-workspaces';
@@ -33,7 +34,9 @@ export default function Home() {
   });
   let workspaceContent: ReactNode;
 
-  if (view === 'favorites') {
+  if (view === 'radar') {
+    workspaceContent = <RADAR_WORKSPACE />;
+  } else if (view === 'favorites') {
     workspaceContent = user ? <FAVORITES_WORKSPACE userId={user.id} /> : null;
   } else if (view === 'weekly-updates') {
     workspaceContent = <WEEKLY_UPDATES_VIEW />;

@@ -5,6 +5,7 @@
 import {
   CalendarDays,
   Megaphone,
+  Radar,
   Search,
   Share2,
   Star,
@@ -48,6 +49,7 @@ function getNavigationAccessibleName(item: PrimaryNavigationItem): string {
 /** Root workspaces in navigation order. */
 const PRIMARY_NAVIGATION_ITEMS: readonly PrimaryNavigationItem[] = [
   { view: 'search', icon: Search, label: '文献检索', shortLabel: '检索' },
+  { view: 'radar', icon: Radar, label: '今日雷达', shortLabel: '雷达' },
   { view: 'favorites', icon: Star, label: '我的收藏', shortLabel: '收藏' },
   { view: 'weekly-updates', icon: CalendarDays, label: '每周更新', shortLabel: '周报' },
   { view: 'cfp-tracking', icon: Megaphone, label: '征稿追踪', shortLabel: '征稿' },
@@ -302,10 +304,10 @@ const styles = stylex.create({
     lineHeight: 1,
   },
   tabNavigationNav: {
-    gridColumnStart: 'span 5',
-    gridColumnEnd: 'span 5',
+    gridColumnStart: 'span 6',
+    gridColumnEnd: 'span 6',
     display: 'grid',
-    gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
+    gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
   },
   tabNavigationHighlight: {
     insetInline: '0.5rem',

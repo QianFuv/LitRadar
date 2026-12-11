@@ -3,6 +3,7 @@
  */
 
 import { Download, ShieldCheck, X, SendHorizontal } from '@/components/ui/animated-icons';
+import { Link } from '@tanstack/react-router';
 
 import {
   SettingsGroup,
@@ -30,6 +31,13 @@ type ManualPushCardProps = {
  */
 export function ManualPushCard({ model }: ManualPushCardProps) {
   const state = { model };
+  const receipt =
+    !model.hasError &&
+    (model.status?.status === 'completed' ||
+      model.status?.status === 'unknown' ||
+      model.status?.status === 'failed')
+      ? model.status
+      : null;
   return (
     <SettingsSection>
       <SettingsSectionHeader>
@@ -69,7 +77,33 @@ export function ManualPushCard({ model }: ManualPushCardProps) {
               exit="exit"
               variants={REVEAL_VARIANTS}
             >
-              {model.result}
+              <p>{model.result}</p>
+              {receipt && (
+                <>
+                  {receipt.total_candidates != null && (
+                    <p>
+                      候选 {receipt.total_candidates} 篇 · 选中 {receipt.selected} 篇 · 写入文件夹{' '}
+                      {receipt.pushed} 篇
+                    </p>
+                  )}
+                  {!model.hasUnsavedSettings && receipt.pushed > 0 && receipt.folder_id != null && (
+                    <Link
+                      to="/"
+                      search={{ view: 'favorites', folder: receipt.folder_id }}
+                      {...stylex.props(styles.receiptLink)}
+                    >
+                      打开 {receipt.folder_name || '追踪文件夹'}
+                    </Link>
+                  )}
+                  {!model.hasUnsavedSettings &&
+                    receipt.selected > 0 &&
+                    receipt.status !== 'failed' && (
+                      <Link to="/" search={{ view: 'radar' }} {...stylex.props(styles.receiptLink)}>
+                        查看今日雷达
+                      </Link>
+                    )}
+                </>
+              )}
             </MotionDiv>
           )}
         </MotionPresence>
@@ -139,6 +173,15 @@ function renderManualPushTrigger(state: ManualPushViewState) {
 type ManualPushViewState = ManualPushCardProps & {};
 
 const styles = stylex.create({
+  receiptLink: {
+    display: 'inline-flex',
+    minHeight: '2.5rem',
+    alignItems: 'center',
+    marginInlineEnd: '1rem',
+    color: colors.primaryText,
+    textDecoration: { default: 'none', ':hover': 'underline' },
+    overflowWrap: 'anywhere',
+  },
   manualPushCardDiv: {
     display: 'flex',
     flexDirection: {

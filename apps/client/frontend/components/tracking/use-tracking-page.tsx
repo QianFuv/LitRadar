@@ -19,6 +19,7 @@ import {
   type NotificationSettings,
   type NotificationSettingsUpdate,
 } from '@/lib/api';
+import { recommendationBatchesQuery } from '@/lib/api/radar';
 import { useTransientState } from '@/lib/use-transient-state';
 
 /** Time the saved-settings notice stays visible. */
@@ -30,10 +31,9 @@ const EMPTY_AI_ENDPOINTS: string[] = [];
  * Return a fallback label for every declared manual-push state.
  *
  * @param status - Generated manual-push state.
- * @param pushed - Number of delivered articles.
  * @returns User-facing fallback text.
  */
-function manualPushFallbackMessage(status: ManualPushState, pushed: number): string {
+function manualPushFallbackMessage(status: ManualPushState): string {
   switch (status) {
     case 'idle':
       return '暂无手动推送任务';
@@ -42,7 +42,7 @@ function manualPushFallbackMessage(status: ManualPushState, pushed: number): str
     case 'running':
       return '推送任务正在执行';
     case 'completed':
-      return `成功推送 ${pushed} 篇文章`;
+      return '手动推送任务已完成';
     case 'failed':
       return '推送失败';
     case 'cancelled':
@@ -201,18 +201,12 @@ export function useTrackingPage() {
         savedSettings.sync_to_tracking_folder,
       );
 
-  const formatManualPushResult = useCallback((data: ManualPushStatus): string => {
-    if (data.message) {
-      return data.pushed > 0 ? `${data.message}（已推送 ${data.pushed} 篇）` : data.message;
-    }
-    return manualPushFallbackMessage(data.status, data.pushed);
-  }, []);
   const manualPushError =
     pushMut.error ??
     cancelPushMut.error ??
     acknowledgeUnknownPushMut.error ??
     manualPushQuery.error;
-  const pushResult = getManualPushResult(manualPushError, manualPushStatus, formatManualPushResult);
+  const pushResult = getManualPushResult(manualPushError, manualPushStatus);
 
   useEffect(() => {
     if (
@@ -225,6 +219,7 @@ export function useTrackingPage() {
     }
     void queryClient.invalidateQueries({ queryKey: trackingStatusQuery().queryKey });
     void queryClient.invalidateQueries({ queryKey: foldersQuery().queryKey });
+    void queryClient.invalidateQueries({ queryKey: recommendationBatchesQuery().queryKey });
   }, [manualPushStatus, queryClient]);
 
   const saveSettingsMut = useMutation({
@@ -484,12 +479,10 @@ function getManualPushDescription(
   return '将选中数据库中最近一周的文章按当前 AI 推荐规则同步到追踪文件夹。任务会在后台执行。';
 }
 /** Resolve the existing error priority before a non-idle job's message. */
-function getManualPushResult(
-  error: unknown,
-  status: ManualPushStatus | undefined,
-  format: (data: ManualPushStatus) => string,
-): string | null {
+function getManualPushResult(error: unknown, status: ManualPushStatus | undefined): string | null {
   if (error) return error instanceof Error ? error.message : '推送任务操作失败';
-  if (status && status.status !== 'idle') return format(status);
+  if (status && status.status !== 'idle') {
+    return status.message || manualPushFallbackMessage(status.status);
+  }
   return null;
 }

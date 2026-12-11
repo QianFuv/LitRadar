@@ -19,7 +19,7 @@ let statusRequestCount = 0;
  *
  * @param status - Public durable job state.
  * @param message - User-visible fixed or successful result message.
- * @param pushed - Delivered article count.
+ * @param pushed - Number of articles synced into the tracking folder.
  * @returns Manual push status payload.
  */
 function manualPushStatus(
@@ -136,14 +136,29 @@ async function resumesPersistedJobAfterMount(): Promise<void> {
   const runningMessage = await screen.findByText('任务执行中');
   const feedbackNode = runningMessage.closest('[data-motion-feedback="manual-push"]');
   expect(feedbackNode).not.toBeNull();
-  const completedMessage = await screen.findByText(
-    '推送完成（已推送 2 篇）',
-    {},
-    { timeout: 5_000 },
-  );
+  const completedMessage = await screen.findByText('推送完成', {}, { timeout: 5_000 });
   expect(completedMessage.closest('[data-motion-feedback="manual-push"]')).toBe(feedbackNode);
+  expect(feedbackNode).toHaveTextContent('候选 3 篇 · 选中 2 篇 · 写入文件夹 2 篇');
+  expect(screen.getByRole('link', { name: '打开 Tracking' })).toHaveAttribute(
+    'href',
+    '/?view=favorites&folder=4',
+  );
   expect(statusRequestCount).toBe(2);
   expect(screen.getByRole('button', { name: '推送到追踪文件夹' })).toBeEnabled();
+}
+
+/** A successful external message does not imply that a folder was updated. */
+async function separatesPushplusFromFolderWrites(): Promise<void> {
+  installCommonHandlers();
+  server.use(
+    http.get('http://localhost/api/tracking/push-weekly/status', () =>
+      HttpResponse.json(manualPushStatus('completed', 'PushPlus 已送达', 0)),
+    ),
+  );
+  await renderWithQuery(<TrackingSettingsContent section="notifications" />);
+  expect(await screen.findByText('PushPlus 已送达')).toBeInTheDocument();
+  expect(screen.getByText('候选 3 篇 · 选中 2 篇 · 写入文件夹 0 篇')).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: '打开 Tracking' })).not.toBeInTheDocument();
 }
 
 /**
@@ -211,11 +226,17 @@ async function acknowledgesUnknownOutcomeOnlyThroughTheExplicitAction(): Promise
   await renderWithQuery(<TrackingSettingsContent section="notifications" />);
 
   expect(await screen.findByText('结果未知，请先检查投递记录')).toBeInTheDocument();
+  expect(screen.getByText('候选 3 篇 · 选中 2 篇 · 写入文件夹 0 篇')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: '查看今日雷达' })).toHaveAttribute(
+    'href',
+    '/?view=radar',
+  );
   expect(screen.getByRole('button', { name: '推送到追踪文件夹' })).toBeDisabled();
   expect(screen.queryByRole('button', { name: '取消任务' })).not.toBeInTheDocument();
   expect(acknowledgementRequests).toBe(0);
 
   await user.click(screen.getByRole('radio', { name: 'PushPlus 外部推送' }));
+  expect(screen.queryByRole('link', { name: '查看今日雷达' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: '确认未知并继续' })).toBeDisabled();
   await user.click(screen.getByRole('button', { name: '取消更改' }));
   await user.click(screen.getByRole('button', { name: '确认未知并继续' }));
@@ -253,6 +274,7 @@ async function discardsUnsavedSettings(): Promise<void> {
 
 describe('durable tracking job flow', () => {
   test('resumes polling a persisted job after mount', resumesPersistedJobAfterMount, 8_000);
+  test('distinguishes external receipts from folder writes', separatesPushplusFromFolderWrites);
   test('cancels a queued job and enables safe retry', cancelsQueuedJobAndAllowsRetry);
   test(
     'acknowledges an unknown outcome only through the explicit action',

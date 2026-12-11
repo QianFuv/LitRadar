@@ -302,7 +302,7 @@ const styles = stylex.create({
   },
   mobileTabBarDiv: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
+    gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
   },
   appFrameDiv: {
     display: 'flex',
