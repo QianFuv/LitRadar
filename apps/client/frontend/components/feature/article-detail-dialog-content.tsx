@@ -78,6 +78,9 @@ type ArticleDetailDialogContentProps = {
   /** Folder whose membership the favorite button toggles directly, without a folder picker. */
   favoriteToggleFolderId?: number;
   extraActions?: ReactNode;
+  footer?: ReactNode;
+  returnFocus?: HTMLElement;
+  matchRequest?: number;
 };
 
 type ArticleCopyTarget = 'title' | 'info';
@@ -169,6 +172,24 @@ function useReaderPosition(viewRef: RefObject<HTMLElement | null>, top: number) 
   }, [viewRef, top]);
 }
 
+/** Center a clicked search excerpt inside its own reader, leaving the results list in place. */
+function useMatchPosition(viewRef: RefObject<HTMLElement | null>, request?: number) {
+  useLayoutEffect(() => {
+    if (request === undefined) return;
+    const match = viewRef.current?.querySelector<HTMLElement>(
+      '[data-abstract] [data-slot="search-highlight"]',
+    );
+    if (!match) return;
+    const reader = readerScroller(match);
+    if (reader) {
+      reader.scrollTop +=
+        match.getBoundingClientRect().top -
+        reader.getBoundingClientRect().top -
+        reader.clientHeight / 2;
+    }
+  }, [viewRef, request]);
+}
+
 /**
  * Track related articles opened on top of the selected article.
  *
@@ -258,6 +279,7 @@ export function ArticleDetailDialogContent(props: ArticleDetailDialogContentProp
   return (
     <DialogContent
       placement="right"
+      finalFocus={() => props.returnFocus ?? true}
       xstyle={[styles.articleDetailDialogContentDialogContent, listReaderSheetWidthStyle]}
     >
       <div {...stylex.props(styles.articleDetailDialogContentDiv)}>
@@ -305,9 +327,14 @@ export function ArticleDetailDialogContent(props: ArticleDetailDialogContentProp
             )}
           </RelatedArticleFavoriteState>
         ) : (
-          <ArticleDialogBodyView {...props} navigation={trail} />
+          <ArticleDialogBodyView
+            key={`${props.dbName}:${props.article.article_id}`}
+            {...props}
+            navigation={trail}
+          />
         )}
       </div>
+      {!trail.current && props.footer}
     </DialogContent>
   );
 }
@@ -322,6 +349,7 @@ function ArticleDialogBodyView(props: ArticleDetailDialogContentProps & ArticleT
   const state = useArticleDetailViewState(props);
   const rootRef = useRef<HTMLDivElement>(null);
   useReaderPosition(rootRef, props.navigation.top);
+  useMatchPosition(rootRef, props.navigation.returnId ? undefined : props.matchRequest);
   return <div ref={rootRef}>{renderArticleDetailBody(state, 'dialog', props.navigation)}</div>;
 }
 
@@ -414,6 +442,7 @@ function ArticlePaneView(props: ArticleDetailDialogContentProps & ArticleTrailPr
   const state = useArticleDetailViewState(props);
   const articleRef = useRef<HTMLElement>(null);
   useReaderPosition(articleRef, props.navigation.top);
+  useMatchPosition(articleRef, props.navigation.returnId ? undefined : props.matchRequest);
   return (
     <MotionPresence initial>
       <MotionArticle
@@ -508,7 +537,7 @@ function renderArticleDetailBody(
             摘要
           </span>
         </h3>
-        <p {...stylex.props(styles.renderArticleDetailBodyP2)}>
+        <p data-abstract="" {...stylex.props(styles.renderArticleDetailBodyP2)}>
           {article.abstract ? state.highlightText(article.abstract) : '暂无摘要。'}
         </p>
       </section>
@@ -703,7 +732,7 @@ function renderArticleActions(state: ArticleDetailViewState, variant: ArticleDet
           variant === 'pane' ? styles.paneActions : styles.renderArticleActionsDivNotPane,
         ]}
       >
-        {renderArticleFavoriteAction(state)}
+        {!state.hasFooter && renderArticleFavoriteAction(state)}
         {renderArticleInfoCopy(state)}
         {renderArticleAccessActions(state, variant)}
         {state.extraActions}
@@ -754,6 +783,7 @@ function useArticleDetailViewState({
   isFavoriteStateUnavailable = false,
   favoriteToggleFolderId,
   extraActions,
+  footer,
 }: ArticleDetailDialogContentProps) {
   const search = useSearch({ from: WORKSPACE_ROUTE_ID });
   const highlightText = useFtsHighlighter(search.q ?? null);
@@ -840,6 +870,7 @@ function useArticleDetailViewState({
     isFavoriteStateUnavailable,
     favoriteToggleFolderId,
     extraActions,
+    hasFooter: Boolean(footer),
     journal,
     copyStatus,
     copyError,

@@ -13,6 +13,7 @@ import {
   type ArticleReaderContextValue,
 } from '@/components/feature/article-reader-context';
 import { Button } from '@/components/ui/button';
+import { MobileArticleReader } from '@/components/feature/mobile-article-reader';
 import {
   Dialog,
   DialogClose,
@@ -220,6 +221,11 @@ export function WorkspaceShell({
 
   const hasArticleSelection = !reader && selectedKey !== null;
   const isListEmphasized = emphasis === 'list';
+  const list = reader ? (
+    children
+  ) : (
+    <MobileArticleReader enabled={!isDocked}>{children}</MobileArticleReader>
+  );
 
   return (
     <ArticleReaderContext.Provider value={readerContext}>
@@ -239,10 +245,10 @@ export function WorkspaceShell({
             {header}
           </header>
           {isListSelfScrolling ? (
-            <div {...stylex.props(styles.listContent)}>{children}</div>
+            <div {...stylex.props(styles.listContent)}>{list}</div>
           ) : (
             <div id="results-scroll-container" {...stylex.props(styles.workspaceShellDiv3)}>
-              <div {...stylex.props(styles.listContentFlow)}>{children}</div>
+              <div {...stylex.props(styles.listContentFlow)}>{list}</div>
             </div>
           )}
         </section>

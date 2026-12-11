@@ -111,6 +111,25 @@ async function revealsDelayedPageWithoutSecondIntersection(): Promise<void> {
 }
 
 describe('visible page list in Chromium', () => {
+  test('reveals the next page requested by a reader while the list is offscreen', async () => {
+    const onFetchNextPage = vi.fn();
+    const { rerender } = render(
+      <VisiblePageHarness listKey="reading" loadedPages={1} onFetchNextPage={onFetchNextPage} />,
+    );
+    await act(async () => {
+      screen.getByTestId('load-more-sentinel').dispatchEvent(new Event('reader-load-more'));
+    });
+    expect(onFetchNextPage).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('visible-pages')).toHaveTextContent('1');
+    rerender(
+      <VisiblePageHarness listKey="reading" loadedPages={2} onFetchNextPage={onFetchNextPage} />,
+    );
+    expect(screen.getByTestId('visible-pages')).toHaveTextContent('2');
+    rerender(
+      <VisiblePageHarness listKey="different" loadedPages={2} onFetchNextPage={onFetchNextPage} />,
+    );
+    expect(screen.getByTestId('visible-pages')).toHaveTextContent('1');
+  });
   test('responds to native intersections and list reset events', respondsToNativeIntersections);
   test(
     'reveals a delayed page without a second intersection',

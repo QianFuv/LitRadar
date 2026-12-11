@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useInView } from '@/lib/use-in-view';
 
 type UseVisiblePageListOptions = {
@@ -29,7 +29,10 @@ export function useVisiblePageList({
     count: 1,
   });
 
-  const visiblePages = visiblePageState.listKey === listKey ? visiblePageState.count : 1;
+  const visiblePages =
+    visiblePageState.listKey === listKey
+      ? Math.min(visiblePageState.count, Math.max(loadedPages, 1))
+      : 1;
 
   useEffect(() => {
     const scrollContainer = scrollContainerId ? document.getElementById(scrollContainerId) : null;
@@ -79,7 +82,7 @@ export function useVisiblePageList({
 
   const { ref: prefetchRef } = useInView({ onChange: handlePrefetchChange });
 
-  const { ref: loadMoreRef, isInView: isLoadMoreInView } = useInView({
+  const { ref: observeMore, isInView: isLoadMoreInView } = useInView({
     onChange: handleLoadMoreChange,
   });
 
@@ -101,6 +104,29 @@ export function useVisiblePageList({
 
     return () => window.cancelAnimationFrame(animationFrame);
   }, [isLoadMoreInView, listKey, loadedPages, visiblePages]);
+
+  /** Let a reader in an open modal request the next page without scrolling the inert list. */
+  const sentinel = useRef<HTMLDivElement | null>(null);
+  const loadMoreRef = useCallback(
+    (element: HTMLDivElement | null) => {
+      sentinel.current = element;
+      return observeMore(element);
+    },
+    [observeMore],
+  );
+  useLayoutEffect(() => {
+    const element = sentinel.current;
+    if (!element) return;
+    element.dataset.readerMore = String(hasNextPage || visiblePages < loadedPages);
+    const load = () => {
+      if (visiblePages < loadedPages || hasNextPage) {
+        setVisiblePageState({ listKey, count: visiblePages + 1 });
+        if (visiblePages >= loadedPages && !isFetchingNextPage) onFetchNextPage?.();
+      }
+    };
+    element.addEventListener('reader-load-more', load);
+    return () => element.removeEventListener('reader-load-more', load);
+  });
 
   return {
     visiblePages,
