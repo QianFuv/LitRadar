@@ -12,7 +12,9 @@ import {
   Radar,
 } from '@/components/ui/animated-icons';
 
-import type { CitationFormat, FavoriteArticleItem } from '@/lib/api';
+import type { FavoriteArticleItem } from '@/lib/api';
+import { CITATION_FORMAT_ITEMS, SelectionExport } from '@/components/reading/selection-export';
+import { useMediaQuery } from '@/lib/use-media-query';
 import { ArticleDialogCard } from '@/components/feature/article-dialog-card';
 import { ArticleListSkeleton } from '@/components/feature/article-list-card';
 import { ReaderPlaceholder } from '@/components/feature/reader-placeholder';
@@ -20,6 +22,7 @@ import { WorkspaceShell } from '@/components/feature/workspace-shell';
 import { FavoriteKindSwitch } from '@/components/favorites/favorite-kind-switch';
 import {
   getFavoriteSelectionKey,
+  toFavoriteArticleRef,
   useFavoritesPage,
 } from '@/components/favorites/use-favorites-page';
 import { Badge } from '@/components/ui/badge';
@@ -72,13 +75,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { StateMessage } from '@/components/ui/state-message';
 import * as stylex from '@stylexjs/stylex';
 import { colors, lineHeights } from '@/lib/theme.stylex';
-
-/** Citation export formats offered in the export popover. */
-const CITATION_FORMAT_ITEMS = [
-  { value: 'bibtex', label: 'BibTeX' },
-  { value: 'ris', label: 'RIS' },
-  { value: 'endnote', label: 'EndNote XML' },
-] as const satisfies readonly { value: CitationFormat; label: string }[];
 
 type FavoritesFeedback = {
   message: string;
@@ -141,10 +137,15 @@ function AnimatedFeedback({ feedback, scope }: AnimatedFeedbackProps) {
  */
 export function FavoritesPageContent() {
   const page = useFavoritesPage();
+  const isMobile = useMediaQuery('(max-width: 47.999rem)');
+  const [isSelecting, setIsSelecting] = useState(false);
   const [folderToDelete, setFolderToDelete] = useState<{ id: number; name: string } | null>(null);
   const favoritesState = getFavoritesState(page);
   const state = {
     ...page,
+    isMobile,
+    isSelecting: !isMobile || isSelecting || page.selectedFavorites.length > 0,
+    setIsSelecting,
     folderToDelete,
     setFolderToDelete,
     favoritesState,
@@ -189,6 +190,9 @@ export function FavoritesPageContent() {
 type FavoritesState = 'folders-loading' | 'no-folder' | 'loading' | 'error' | 'empty' | 'results';
 type FavoriteFolderTarget = { id: number; name: string };
 type FavoritesViewState = ReturnType<typeof useFavoritesPage> & {
+  isMobile: boolean;
+  isSelecting: boolean;
+  setIsSelecting: (value: boolean) => void;
   folderToDelete: FavoriteFolderTarget | null;
   setFolderToDelete: Dispatch<SetStateAction<FavoriteFolderTarget | null>>;
   favoritesState: FavoritesState;
@@ -349,6 +353,19 @@ function renderFolderToolbar(
         </p>
       </div>
       <HoverHighlightGroup xstyle={styles.renderFolderToolbarDiv2}>
+        {state.isMobile && state.favorites.length > 0 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-pressed={state.isSelecting}
+            onClick={() => {
+              if (state.isSelecting) state.handleSelectAllLoaded(false);
+              state.setIsSelecting(!state.isSelecting);
+            }}
+          >
+            {state.isSelecting ? '完成' : '选择'}
+          </Button>
+        )}
         {renderFavoriteExport(state, selectedFolder)}
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -449,11 +466,13 @@ function renderFavoriteArticle(
           ) : undefined
         }
         leading={
-          <Checkbox
-            checked={isSelected}
-            onCheckedChange={(checked) => toggleFavoriteSelection(favorite, checked)}
-            aria-label={`选择文章 ${favorite.title || favorite.article_id}`}
-          />
+          state.isSelecting && (
+            <Checkbox
+              checked={isSelected}
+              onCheckedChange={(checked) => toggleFavoriteSelection(favorite, checked)}
+              aria-label={`选择文章 ${favorite.title || favorite.article_id}`}
+            />
+          )
         }
       />
     </MotionDiv>
@@ -505,7 +524,7 @@ function renderFavoriteExport(
         <div>
           <p {...stylex.props(styles.renderFavoriteExportP)}>导出引用</p>
           <p {...stylex.props(styles.renderFavoriteExportP2)}>
-            导出当前收藏夹为 BibTeX、RIS 或 EndNote 格式
+            导出整个收藏夹（{selectedFolder.article_count} 篇），支持 BibTeX、RIS 或 EndNote 格式
           </p>
         </div>
         <Select
@@ -617,6 +636,9 @@ function renderFavoriteBulkActions(state: FavoritesViewState) {
             !hasSelection && styles.renderFavoriteBulkActionsDivNoSelection,
           )}
         >
+          {hasSelection && (
+            <SelectionExport articles={selectedFavorites.map(toFavoriteArticleRef)} />
+          )}
           <Select
             value={effectiveMoveTargetFolderId}
             items={moveTargetFolders.map((folder) => ({
@@ -885,7 +907,7 @@ function renderFavoritesArticlePanel(state: FavoritesViewState) {
       animate="visible"
       exit="exit"
     >
-      {renderFavoriteBulkActions(state)}
+      {state.isSelecting && renderFavoriteBulkActions(state)}
       {renderFavoriteArticles(state)}
       {(visiblePageCount < loadedPages || hasNextPage) && (
         <div ref={loadMoreRef} {...stylex.props(styles.renderFavoritesArticlePanelDiv)} />
@@ -1332,6 +1354,7 @@ const styles = stylex.create({
   },
   renderFavoriteBulkActionsDiv5: {
     display: 'flex',
+    flexWrap: 'wrap',
     width: '100%',
     alignItems: 'center',
     gap: '0.375rem',
@@ -1341,7 +1364,8 @@ const styles = stylex.create({
   },
   renderFavoriteBulkActionsSelectTrigger: {
     minWidth: '0px',
-    flex: '1',
+    flexGrow: 1,
+    flexBasis: '9rem',
   },
   renderFavoriteBulkActionsP2: {
     marginTop: '0.25rem',

@@ -6,6 +6,7 @@ import { useSearch } from '@tanstack/react-router';
 import { Suspense, type ReactNode } from 'react';
 
 import { SearchWorkspaceView } from '@/components/feature/search-workspace-view';
+import { ReadingBasket } from '@/components/reading/reading-basket';
 import {
   CFP_TRACKING_VIEW,
   FAVORITES_WORKSPACE,
@@ -45,19 +46,22 @@ export default function Home() {
   }
 
   return (
-    <MotionPresence mode="wait">
-      <MotionDiv
-        key={view}
-        data-workspace-view={view}
-        {...stylex.props(styles.homeMotionDiv)}
-        variants={PANEL_VARIANTS}
-        initial="hidden"
-        animate="visible"
-        exit="exit"
-      >
-        <Suspense fallback={<WorkspaceViewFallback />}>{workspaceContent}</Suspense>
-      </MotionDiv>
-    </MotionPresence>
+    <>
+      <MotionPresence mode="wait">
+        <MotionDiv
+          key={view}
+          data-workspace-view={view}
+          {...stylex.props(styles.homeMotionDiv)}
+          variants={PANEL_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
+        >
+          <Suspense fallback={<WorkspaceViewFallback />}>{workspaceContent}</Suspense>
+        </MotionDiv>
+      </MotionPresence>
+      {user && <ReadingBasket key={user.id} />}
+    </>
   );
 }
 

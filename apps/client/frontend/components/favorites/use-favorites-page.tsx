@@ -46,7 +46,7 @@ export function getFavoriteSelectionKey(
  * @param favorite - Loaded favorite article.
  * @returns Bulk mutation article reference.
  */
-function toFavoriteArticleRef(favorite: FavoriteArticleItem): FavoriteArticleRef {
+export function toFavoriteArticleRef(favorite: FavoriteArticleItem): FavoriteArticleRef {
   return {
     article_id: favorite.article_id,
     db_name: favorite.db_name,
