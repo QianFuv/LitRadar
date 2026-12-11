@@ -94,7 +94,8 @@ export function useTrackingPage() {
     },
   });
 
-  const formSettings = draftSettings || normalizeTrackingSettings(notifySettings);
+  const savedSettings = normalizeTrackingSettings(notifySettings);
+  const formSettings = draftSettings ?? savedSettings;
   const hasUnsavedSettings = draftSettings !== null;
   const {
     keywords,
@@ -176,7 +177,8 @@ export function useTrackingPage() {
       queryClient.setQueryData(pushWeeklyStatusQuery().queryKey, data);
     },
   });
-  const requiresTrackingFolder = deliveryMethod === 'folder' || syncToTrackingFolder;
+  const requiresTrackingFolder =
+    savedSettings.delivery_method === 'folder' || savedSettings.sync_to_tracking_folder;
   const effectiveSelectedDatabases = Array.from(new Set(selectedDatabases));
   const unavailableSelectedDatabases = getUnavailableTrackingDatabases(
     databasesResult.isSuccess,
@@ -189,10 +191,15 @@ export function useTrackingPage() {
   const manualPushLabel = getManualPushLabel(
     pushMut.isPending,
     manualPushStatus,
-    deliveryMethod,
-    syncToTrackingFolder,
+    savedSettings.delivery_method,
+    savedSettings.sync_to_tracking_folder,
   );
-  const manualPushDescription = getManualPushDescription(deliveryMethod, syncToTrackingFolder);
+  const manualPushDescription = hasUnsavedSettings
+    ? '推送使用已保存的设置。请先保存或取消更改，再手动推送。'
+    : getManualPushDescription(
+        savedSettings.delivery_method,
+        savedSettings.sync_to_tracking_folder,
+      );
 
   const formatManualPushResult = useCallback((data: ManualPushStatus): string => {
     if (data.message) {
@@ -331,6 +338,7 @@ export function useTrackingPage() {
       acknowledgeUnknownMutation: acknowledgeUnknownPushMut,
       cancelMutation: cancelPushMut,
       description: manualPushDescription,
+      hasUnsavedSettings,
       hasError: Boolean(manualPushError),
       isLoading: manualPushQuery.isPending,
       isPolling: isManualPushActive,

@@ -87,7 +87,7 @@ function renderUnknownPushAcknowledgement(state: ManualPushViewState) {
       xstyle={styles.renderUnknownPushAcknowledgementButton}
       variant="outline"
       onClick={() => model.acknowledgeUnknownMutation.mutate(model.status?.job_id ?? '')}
-      disabled={model.acknowledgeUnknownMutation.isPending}
+      disabled={model.hasUnsavedSettings || model.acknowledgeUnknownMutation.isPending}
     >
       <ShieldCheck xstyle={styles.renderUnknownPushAcknowledgementShieldCheck} />
       {model.acknowledgeUnknownMutation.isPending ? '确认中…' : '确认未知并继续'}
@@ -112,7 +112,7 @@ function renderManualPushCancel(state: ManualPushViewState) {
   );
 }
 
-/** Retain every original push admission guard without adding cancel-pending blocking. */
+/** Start a push only when the displayed settings are saved and the job can run. */
 function renderManualPushTrigger(state: ManualPushViewState) {
   const { model } = state;
 
@@ -121,6 +121,7 @@ function renderManualPushTrigger(state: ManualPushViewState) {
       xstyle={styles.renderUnknownPushAcknowledgementButton}
       onClick={() => model.mutation.mutate()}
       disabled={
+        model.hasUnsavedSettings ||
         model.isLoading ||
         model.mutation.isPending ||
         model.acknowledgeUnknownMutation.isPending ||

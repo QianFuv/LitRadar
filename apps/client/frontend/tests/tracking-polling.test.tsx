@@ -169,10 +169,16 @@ async function cancelsQueuedJobAndAllowsRetry(): Promise<void> {
   const user = userEvent.setup();
   await renderWithQuery(<TrackingSettingsContent section="notifications" />);
 
+  await user.click(await screen.findByRole('radio', { name: 'PushPlus 外部推送' }));
+  expect(screen.getByText(/请先保存或取消更改/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '推送到追踪文件夹' })).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: '取消更改' }));
   await user.click(await screen.findByRole('button', { name: '推送到追踪文件夹' }));
   expect(await screen.findByText('任务已排队')).toBeInTheDocument();
+  await user.click(screen.getByRole('radio', { name: 'PushPlus 外部推送' }));
   await user.click(screen.getByRole('button', { name: '取消任务' }));
   expect(await screen.findByText('任务已取消')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: '取消更改' }));
   expect(screen.getByRole('button', { name: '推送到追踪文件夹' })).toBeEnabled();
 }
 
@@ -209,6 +215,9 @@ async function acknowledgesUnknownOutcomeOnlyThroughTheExplicitAction(): Promise
   expect(screen.queryByRole('button', { name: '取消任务' })).not.toBeInTheDocument();
   expect(acknowledgementRequests).toBe(0);
 
+  await user.click(screen.getByRole('radio', { name: 'PushPlus 外部推送' }));
+  expect(screen.getByRole('button', { name: '确认未知并继续' })).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: '取消更改' }));
   await user.click(screen.getByRole('button', { name: '确认未知并继续' }));
 
   expect(await screen.findByText('已确认未知结果，新任务已排队')).toBeInTheDocument();
