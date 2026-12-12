@@ -2522,7 +2522,10 @@ test('typesets article math within the desktop and phone reader widths', async (
   const card = page.getByRole('button', { name: articleTriggerName(title) });
   for (const width of [1280, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    await card.click();
+    const excerpt = card.locator('[data-match-excerpt]');
+    await expect(excerpt.locator('math').first()).toBeAttached();
+    await expect(excerpt.locator('[data-slot="search-highlight"]')).toHaveText('cubic');
+    await excerpt.click();
     const reader =
       width === 320 ? page.getByRole('dialog') : page.getByRole('region', { name: '阅读台' });
     const abstract = reader.locator('[data-abstract]');
@@ -2545,6 +2548,7 @@ test('typesets article math within the desktop and phone reader widths', async (
         }),
       ).toBe(true);
     }
+    await expect(abstract.locator('[data-slot="search-highlight"]')).toBeInViewport();
     await page.screenshot({ path: '../../../output/ui/article-math-' + width + '.png' });
   }
 });

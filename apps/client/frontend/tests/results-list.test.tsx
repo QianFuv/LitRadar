@@ -597,6 +597,30 @@ async function refreshesHighlightsForQueryChanges(): Promise<void> {
 }
 
 describe('results list', () => {
+  test('keeps formulas whole at excerpt boundaries and highlights a matching command', async () => {
+    const formula = '$\\mathbb{P}^1 \\oplus V_2$';
+    const article = {
+      ...SHARED_ARTICLE,
+      title: 'A study of $x^2$',
+      abstract:
+        'Introduction '.repeat(50) + formula + ' for ' + 'x'.repeat(205) + ' ' + formula + '.',
+    };
+    server.use(
+      http.get('http://localhost/api/articles', () =>
+        HttpResponse.json(createArticlePage([article])),
+      ),
+    );
+    await renderResultsList('?q=oplus');
+    const result = await screen.findByTestId('result-' + article.article_id);
+    await waitFor(() => expect(result.querySelectorAll('math')).toHaveLength(2));
+    expect(result.querySelector('h2 math msup')).not.toBeNull();
+    expect(
+      result.querySelector('[data-match-excerpt] [data-slot="search-highlight"] annotation')
+        ?.textContent,
+    ).toBe(formula.slice(1, -1));
+    expect(result.querySelector('p')).not.toHaveTextContent('$');
+    expect(result.querySelector('p')?.textContent).toMatch(/…$/);
+  });
   test('shows a late abstract hit in context and names matching fields', async () => {
     const article = {
       ...SHARED_ARTICLE,

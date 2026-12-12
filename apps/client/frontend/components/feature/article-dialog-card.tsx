@@ -18,6 +18,7 @@ import {
   ArticleDetailDialogContent,
   ArticleDetailPane,
 } from '@/components/feature/article-detail-dialog-content';
+import { renderArticlePreview, renderArticleText } from '@/components/reading/article-text';
 import { ArticleListCard } from '@/components/feature/article-list-card';
 import {
   useMobileArticleReader,
@@ -175,8 +176,10 @@ export function ArticleDialogCard({
   const isSelected = isDocked && reader?.selectedKey === itemKey;
   const release = reader?.release;
   const displayTitle = getArticleDisplayTitle(article);
-  const resolvedTitle = hasArticleTitle(article) ? (title ?? displayTitle) : displayTitle;
-  const resolvedPreview = preview ?? article.abstract;
+  const resolvedTitle = hasArticleTitle(article)
+    ? (title ?? renderArticleText(displayTitle, undefined, true))
+    : displayTitle;
+  const resolvedPreview = preview ?? renderArticlePreview(article.abstract);
   const detailProps = {
     article,
     dbName,

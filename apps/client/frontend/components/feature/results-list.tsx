@@ -6,6 +6,7 @@ import {
   type ArticlePage,
   type ArticleSearchQuery,
 } from '@/lib/api';
+import { renderArticlePreview, renderArticleText } from '@/components/reading/article-text';
 import { ArticleDialogCard } from '@/components/feature/article-dialog-card';
 import { ArticleListSkeleton } from '@/components/feature/article-list-card';
 import { useVisiblePageList } from '@/components/feature/use-visible-page-list';
@@ -44,7 +45,7 @@ type HighlightedArticleCardProps = Omit<
   ComponentProps<typeof ArticleDialogCard>,
   'title' | 'preview'
 > & {
-  highlightText: (text: string | null | undefined) => ReactNode;
+  highlightText: ReturnType<typeof useFtsHighlighter>;
   pattern: RegExp | null;
 };
 
@@ -52,8 +53,12 @@ type HighlightedArticleCardProps = Omit<
 function HighlightedArticleCard({ highlightText, pattern, ...props }: HighlightedArticleCardProps) {
   const { title, abstract, authors, doi, pmid } = props.article;
   const highlighted = useMemo(() => {
-    const renderedTitle = highlightText(title);
-    if (!pattern) return { title: renderedTitle, preview: abstract };
+    const renderedTitle = title && renderArticleText(title, highlightText, true);
+    if (!pattern)
+      return {
+        title: renderedTitle,
+        preview: renderArticlePreview(abstract),
+      };
     const index = abstract?.search(pattern) ?? -1;
     const hasDoi = doi && doi.search(pattern) >= 0;
     const hasPmid = pmid && pmid.search(pattern) >= 0;
@@ -64,24 +69,18 @@ function HighlightedArticleCard({ highlightText, pattern, ...props }: Highlighte
       hasDoi && 'DOI',
       hasPmid && 'PMID',
     ].filter(Boolean);
-    if (!fields.length) return { title: renderedTitle, preview: abstract };
-    const start = Math.max(0, index - 10);
     const excerpt =
       index >= 0 && abstract
-        ? (start ? '…' : '') +
-          abstract.slice(start, start + 240) +
-          (abstract.length > start + 240 ? '…' : '')
-        : hasDoi
-          ? doi
-          : hasPmid
-            ? pmid
-            : abstract;
+        ? renderArticlePreview(abstract, index, highlightText)
+        : hasDoi || hasPmid
+          ? highlightText(hasDoi ? doi : pmid)
+          : renderArticlePreview(abstract);
+    if (!fields.length) return { title: renderedTitle, preview: excerpt };
     return {
       title: renderedTitle,
       preview: (
         <span data-match-excerpt={index >= 0 ? '' : undefined}>
-          <span {...stylex.props(styles.matchLabel)}>{fields.join(' · ')}</span>{' '}
-          {highlightText(excerpt)}
+          <span {...stylex.props(styles.matchLabel)}>{fields.join(' · ')}</span> {excerpt}
         </span>
       ),
     };

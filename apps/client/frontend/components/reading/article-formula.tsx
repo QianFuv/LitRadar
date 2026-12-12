@@ -6,12 +6,12 @@ import 'katex/contrib/copy-tex';
 import { memo } from 'react';
 
 /** Isolate the renderer's DOM and leave malformed source readable. */
-function ArticleFormula({ source }: { source: string }) {
-  const displayMode = source.startsWith('$$') || source.startsWith('\\[');
-  const delimiter = source.startsWith('$') && !displayMode ? 1 : 2;
+function ArticleFormula({ source, compact }: { source: string; compact: boolean }) {
+  const displayMode = !compact && (source.startsWith('$$') || source.startsWith('\\['));
+  const delimiter = source.startsWith('$') && !source.startsWith('$$') ? 1 : 2;
   return (
     <span
-      {...stylex.props(styles.formula, displayMode && styles.display)}
+      {...stylex.props(styles.formula, displayMode && styles.display, compact && styles.compact)}
       ref={(node) => {
         if (!node) return;
         try {
@@ -46,4 +46,5 @@ const styles = stylex.create({
     whiteSpace: 'nowrap',
   },
   display: { display: 'block' },
+  compact: { overflowX: 'hidden' },
 });

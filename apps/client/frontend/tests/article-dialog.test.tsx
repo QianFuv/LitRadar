@@ -199,7 +199,10 @@ test('renders article math without splitting commands, currency or malformed inp
     },
     '/?q=maps+mathcal',
   );
-  await user.click(screen.getByRole('button', { name: /^查看文章详情：/ }));
+  const card = screen.getByRole('button', { name: /^查看文章详情：/ });
+  await waitFor(() => expect(card.querySelectorAll('math')).toHaveLength(8));
+  expect(card.querySelector('.katex-display')).toBeNull();
+  await user.click(card);
   const dialog = await screen.findByRole('dialog');
   const abstract = dialog.querySelector('[data-abstract]')!;
   await waitFor(() => expect(abstract.querySelectorAll('math')).toHaveLength(7));
