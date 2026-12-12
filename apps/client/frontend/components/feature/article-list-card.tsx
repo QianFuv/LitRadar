@@ -181,6 +181,7 @@ const styles = stylex.create({
     containIntrinsicSize: '0 220px',
   },
   articleListTitle: {
+    marginInlineEnd: '5.25rem',
     overflow: 'hidden',
     display: '-webkit-box',
     WebkitBoxOrient: 'vertical',
@@ -221,6 +222,7 @@ const styles = stylex.create({
     color: colors.mutedForeground,
   },
   articleListCardSpan: {
+    flexBasis: { default: '100%', '@media (min-width: 40rem)': 'auto' },
     minWidth: '0px',
     overflow: 'hidden',
     textOverflow: 'ellipsis',

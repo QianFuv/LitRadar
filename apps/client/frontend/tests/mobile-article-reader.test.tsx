@@ -1,6 +1,6 @@
 /** Touch triage and continuity of the narrow-screen reading sheet. */
 
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, expect, test, vi } from 'vite-plus/test';
@@ -83,17 +83,37 @@ test('swipes save and mark as read without opening details, and offer undo', asy
   fireEvent.click(row, { detail: 1 });
   expect(READING.setSaved).toHaveBeenCalledWith(true);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '撤销' }));
+  fireEvent.click(await screen.findByRole('button', { name: '撤销' }));
   expect(READING.setSaved).toHaveBeenLastCalledWith(false);
   swipe(row, 65, 200);
   expect(READING.setRead).toHaveBeenCalledWith(true);
+  fireEvent.click(await screen.findByRole('button', { name: '撤销' }));
+  expect(READING.setRead).toHaveBeenLastCalledWith(false);
+});
+
+test('keeps only the newest undo even when the earlier save finishes late', async () => {
+  let finishSave: () => void = () => {};
+  READING.setSaved.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        finishSave = resolve;
+      }),
+  );
+  const view = await renderWithQuery(<ReadingList />);
+  fireEvent.click((await screen.findAllByRole('button', { name: '暂存' }))[0]);
+  fireEvent.click(screen.getAllByRole('button', { name: '标为已读' })[1]);
+  await screen.findByText('已标为已读');
+  await act(async () => finishSave());
+  view.rerender(<ReadingList count={1} />);
   fireEvent.click(screen.getByRole('button', { name: '撤销' }));
   expect(READING.setRead).toHaveBeenLastCalledWith(false);
+  expect(READING.setSaved).toHaveBeenCalledTimes(1);
 });
 
 test('a failed save reports the failure without presenting success or undo', async () => {
   READING.setSaved.mockImplementationOnce(() => {
     READING.isError = true;
+    throw new Error('offline');
   });
   await renderWithQuery(<ReadingList count={1} />);
   fireEvent.click(await screen.findByRole('button', { name: '暂存' }));

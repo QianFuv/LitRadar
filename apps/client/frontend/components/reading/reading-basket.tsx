@@ -4,7 +4,8 @@
 
 import * as stylex from '@stylexjs/stylex';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 import { CheckedArticleDetailDialogContent } from '@/components/feature/article-detail-dialog-content';
 import { invalidateFavoriteMemberships } from '@/components/feature/use-favorite-checks';
@@ -36,6 +37,21 @@ import { apiClient, readData } from '@/lib/api/client';
 import { getArticleDisplayTitle } from '@/lib/article-title';
 import { useReadingBasket } from '@/lib/reading';
 import { colors, shadows } from '@/lib/theme.stylex';
+
+const BASKET_TARGET = createContext<((node: HTMLDivElement | null) => void) | null>(null);
+
+/** Mount just the entry point here, keeping the dialog and batch operations alive across routes. */
+export function BasketSlot({ label, showCount = true }: { label: string; showCount?: boolean }) {
+  const attach = useContext(BASKET_TARGET);
+  return attach ? (
+    <div
+      ref={attach}
+      data-basket-slot={label}
+      data-show-count={showCount}
+      {...stylex.props(styles.slot)}
+    />
+  ) : null;
+}
 
 const PAGE_SIZE = 10;
 const FAVORITE_BATCH_SIZE = 500;
@@ -208,7 +224,10 @@ function BasketContent({
   items,
   remove,
   isError,
-}: Pick<ReturnType<typeof useReadingBasket>, 'items' | 'remove' | 'isError'>) {
+  target,
+}: Pick<ReturnType<typeof useReadingBasket>, 'items' | 'remove' | 'isError'> & {
+  target: HTMLDivElement | null;
+}) {
   const queryClient = useQueryClient();
   const [isOpen, setIsOpen] = useState(false);
   const folders = useQuery({ ...foldersQuery(), enabled: isOpen });
@@ -280,12 +299,32 @@ function BasketContent({
   const [base, candidate] = selected;
   const isAllSelected = count === items.length;
   const isPairOpen = isComparing && Boolean(base && candidate);
+  const trigger = (
+    <DialogTrigger
+      aria-label={`${target ? target.dataset.basketSlot + '，' : ''}已暂存 ${items.length} 篇`}
+      render={
+        <Button
+          variant={target ? 'ghost' : 'outline'}
+          xstyle={target ? styles.inlineLauncher : styles.launcher}
+        />
+      }
+    >
+      <BookmarkCheck aria-hidden="true" />
+      {target ? (
+        <>
+          {target.dataset.basketSlot}
+          {target.dataset.showCount === 'true' && (
+            <span {...stylex.props(styles.count)}>{items.length}</span>
+          )}
+        </>
+      ) : (
+        <>已暂存 {items.length} 篇</>
+      )}
+    </DialogTrigger>
+  );
   return (
     <Dialog open={isOpen} onOpenChange={setIsOpen}>
-      <DialogTrigger render={<Button variant="outline" xstyle={styles.launcher} />}>
-        <BookmarkCheck aria-hidden="true" />
-        已暂存 {items.length} 篇
-      </DialogTrigger>
+      {target ? createPortal(trigger, target) : trigger}
       <DialogContent xstyle={[styles.dialog, isPairOpen && styles.comparison]}>
         {isPairOpen ? (
           <ComparisonView
@@ -448,14 +487,46 @@ function BasketContent({
   );
 }
 
-/** Present a compact launcher above the tab bar and fetch article data only inside the dialog. */
-export function ReadingBasket() {
+/** Share one basket across workspaces and place its trigger inside the active header when available. */
+export function ReadingBasket({ children }: { children?: ReactNode }) {
   const basket = useReadingBasket();
-  if (!basket.items.length) return null;
-  return <BasketContent items={basket.items} remove={basket.remove} isError={basket.isError} />;
+  const [target, setTarget] = useState<HTMLDivElement | null>(null);
+  return (
+    <BASKET_TARGET.Provider value={setTarget}>
+      {children}
+      {basket.items.length > 0 && (
+        <BasketContent
+          target={target}
+          items={basket.items}
+          remove={basket.remove}
+          isError={basket.isError}
+        />
+      )}
+    </BASKET_TARGET.Provider>
+  );
 }
 
 const styles = stylex.create({
+  slot: {
+    flexShrink: 0,
+    marginInlineStart: 'auto',
+    display: { default: 'flex', ':empty': 'none' },
+  },
+  inlineLauncher: {
+    height: { default: '2.75rem', '@media (min-width: 48rem)': '2rem' },
+    paddingInline: '0.375rem',
+    fontSize: '13px',
+    gap: '0.375rem',
+    color: colors.primaryText,
+  },
+  count: {
+    paddingInline: '0.3125rem',
+    borderRadius: '5px',
+    backgroundColor: colors.info,
+    color: colors.infoForeground,
+    fontSize: '12px',
+    fontVariantNumeric: 'tabular-nums',
+  },
   launcher: {
     position: 'fixed',
     right: '1rem',

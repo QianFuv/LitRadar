@@ -19,7 +19,10 @@ import {
   ArticleDetailPane,
 } from '@/components/feature/article-detail-dialog-content';
 import { ArticleListCard } from '@/components/feature/article-list-card';
-import { useMobileArticleReader } from '@/components/feature/mobile-article-reader';
+import {
+  useMobileArticleReader,
+  useReadingFeedback,
+} from '@/components/feature/mobile-article-reader';
 import {
   READER_ITEM_ATTRIBUTE,
   useArticleReader,
@@ -30,7 +33,6 @@ import { Button } from '@/components/ui/button';
 import { type Article } from '@/lib/api';
 import { getArticleDisplayTitle, hasArticleTitle } from '@/lib/article-title';
 import { useReading } from '@/lib/reading';
-import { useTransientState } from '@/lib/use-transient-state';
 import * as stylex from '@stylexjs/stylex';
 import { colors } from '@/lib/theme.stylex';
 
@@ -148,24 +150,24 @@ export function ArticleDialogCard({
   const [matchRequest, setMatchRequest] = useState<number>();
   const matchSequence = useRef(0);
   const reading = useReading(article, dbName);
-  const [undo, setUndo] = useTransientState<{ action: Action; previous: boolean } | null>(
-    null,
-    5000,
-  );
+  const feedback = useReadingFeedback();
 
   /** Swiping assigns a state; the two accessible controls can also clear it. */
   function changeState(action: Action, value: boolean) {
     const previous = action === 'save' ? reading.isSaved : reading.isRead;
     if (reading.isPending || value === previous) return;
-    if (action === 'save') reading.setSaved(value);
-    else reading.setRead(value);
-    setUndo({ action, previous });
+    const change = action === 'save' ? reading.setSaved : reading.setRead;
+    const message =
+      action === 'save'
+        ? value
+          ? '已加入暂存篮'
+          : '已移出暂存篮'
+        : value
+          ? '已标为已读'
+          : '已标为未读';
+    if (feedback) feedback(change, value, message);
+    else void change(value).catch(() => undefined);
   }
-
-  const canUndo =
-    undo &&
-    !reading.isPending &&
-    undo.previous !== (undo.action === 'save' ? reading.isSaved : reading.isRead);
   const swipe = useArticleSwipe((action) => changeState(action, true));
   const itemKey = `${dbName}::${article.article_id}`;
   const readerNode = reader?.isDocked ? reader.readerNode : null;
@@ -260,8 +262,13 @@ export function ArticleDialogCard({
           preview={resolvedPreview}
           openAccess={article.open_access}
           inPress={article.in_press}
-          xstyle={[styles.content, leading ? styles.articleDialogCardArticleListCardLeading : null]}
+          xstyle={leading ? styles.articleDialogCardArticleListCardLeading : null}
         />
+        {reading.isError && (
+          <output title="阅读状态同步失败，请重试" {...stylex.props(styles.failure)}>
+            同步失败
+          </output>
+        )}
       </DialogTrigger>
       <div {...stylex.props(styles.actions)}>
         <Button
@@ -296,26 +303,6 @@ export function ArticleDialogCard({
             <BookOpen aria-hidden="true" xstyle={styles.icon} />
           )}
         </Button>
-        {reading.isError ? (
-          <output title="阅读状态同步失败，请重试" {...stylex.props(styles.failure)}>
-            同步失败
-          </output>
-        ) : (
-          canUndo && (
-            <Button
-              variant="ghost"
-              size="xs"
-              xstyle={[styles.action, styles.active]}
-              onClick={() => {
-                if (undo.action === 'save') reading.setSaved(undo.previous);
-                else reading.setRead(undo.previous);
-                setUndo(null);
-              }}
-            >
-              撤销
-            </Button>
-          )
-        )}
       </div>
     </div>
   );
@@ -334,18 +321,13 @@ const styles = stylex.create({
   selected: {
     boxShadow: `inset 3px 0 ${colors.primary}`,
   },
-  content: {
-    paddingRight: {
-      default: '0.25rem',
-      '@media (min-width: 40rem)': '0.25rem',
-    },
-  },
+
   actions: {
     display: 'flex',
     alignItems: 'center',
-    flexDirection: 'column',
-    paddingTop: '0.625rem',
-    paddingRight: { default: '0.25rem', '@media (min-width: 40rem)': '0.875rem' },
+    position: 'absolute',
+    top: '0.5625rem',
+    right: { default: '0.375rem', '@media (min-width: 40rem)': '0.875rem' },
   },
   icon: { width: '1rem', height: '1rem' },
   action: {
@@ -358,8 +340,9 @@ const styles = stylex.create({
   failure: {
     color: colors.destructive,
     fontSize: '0.6875rem',
-    maxWidth: '2.75rem',
-    textAlign: 'center',
+    display: 'block',
+    paddingInline: '1.25rem',
+    paddingBottom: '0.5rem',
   },
   visuallyHidden: {
     position: 'absolute',

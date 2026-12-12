@@ -532,7 +532,15 @@ async function readingJourney({ page }: { page: Page }): Promise<void> {
   await expect(page.getByRole('button', { name: '已暂存 1 篇' })).toBeVisible();
   await save.first().click();
   await expect(page.getByRole('button', { name: '已暂存 2 篇' })).toBeVisible();
+  const header = page.locator('[data-slot="workspace-list-header"]');
+  await expect(header.getByRole('button', { name: /暂存篮.*2 篇/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: '撤销', exact: true })).toHaveCount(1);
   await page.screenshot({ path: '../../../output/ui/reading-phone.png', animations: 'disabled' });
+  await page.setViewportSize({ width: 320, height: 720 });
+  await expect
+    .poll(() => header.evaluate((node) => node.scrollWidth - node.clientWidth))
+    .toBeLessThanOrEqual(1);
+  await expect(header.getByRole('button', { name: /^筛选/ })).toBeInViewport();
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/?view=radar');
   await page.getByRole('radio', { name: '暂存 2' }).click();

@@ -49,7 +49,7 @@ export default function Home() {
   }
 
   return (
-    <>
+    <ReadingBasket key={user?.id}>
       <MotionPresence mode="wait">
         <MotionDiv
           key={view}
@@ -63,8 +63,7 @@ export default function Home() {
           <Suspense fallback={<WorkspaceViewFallback />}>{workspaceContent}</Suspense>
         </MotionDiv>
       </MotionPresence>
-      {user && <ReadingBasket key={user.id} />}
-    </>
+    </ReadingBasket>
   );
 }
 

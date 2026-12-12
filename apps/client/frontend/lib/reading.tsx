@@ -92,8 +92,8 @@ export function useReading(article: Article, dbName: string) {
     isSaved: flags.data?.is_saved ?? false,
     isPending: update.isPending || flags.isLoading,
     isError: flags.isError || update.isError,
-    setRead: (value: boolean) => update.mutate({ ...reference, is_read: value }),
-    setSaved: (value: boolean) => update.mutate({ ...reference, is_saved: value }),
+    setRead: (value: boolean) => update.mutateAsync({ ...reference, is_read: value }),
+    setSaved: (value: boolean) => update.mutateAsync({ ...reference, is_saved: value }),
   };
 }
 

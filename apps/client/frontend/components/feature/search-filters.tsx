@@ -2,6 +2,7 @@
  * Search facets rendered as a row of filter pills with popover or bottom-sheet panels.
  */
 
+import { BasketSlot } from '@/components/reading/reading-basket';
 import { monthKey } from '@/lib/date';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, X } from '@/components/ui/animated-icons';
@@ -166,7 +167,7 @@ export function SearchFilters({
       <fieldset aria-label="筛选条件" {...stylex.props(styles.layoutFreeGroup)}>
         <div {...stylex.props(xstyle)}>
           <div {...stylex.props(styles.mobileHeader)}>
-            {renderDatabaseFacet(state)}
+            <div {...stylex.props(styles.databaseSpace)}>{renderDatabaseFacet(state)}</div>
             <button
               type="button"
               aria-controls={choicesId}
@@ -182,6 +183,7 @@ export function SearchFilters({
                 xstyle={[styles.renderRatingFacetChevronDown, isExpanded && styles.expanded]}
               />
             </button>
+            <BasketSlot label="暂存篮" />
           </div>
           <div id={choicesId} hidden={!isExpanded}>
             {isExpanded && (
@@ -195,15 +197,18 @@ export function SearchFilters({
 
   return (
     <fieldset aria-label="筛选条件" {...stylex.props(styles.layoutFreeGroup)}>
-      <ScrollFade orientation="horizontal" shrink={0} asChild>
-        <div ref={attachHorizontalWheelScroll} {...stylex.props(styles.searchFiltersDiv, xstyle)}>
-          <HoverHighlightGroup xstyle={styles.searchFiltersRow}>
-            {renderDatabaseFacet(state)}
-            <span {...stylex.props(styles.searchFiltersSpan)} aria-hidden="true" />
-            {controls}
-          </HoverHighlightGroup>
-        </div>
-      </ScrollFade>
+      <div {...stylex.props(styles.desktopHeader, xstyle)}>
+        <ScrollFade orientation="horizontal" shrink={0} asChild>
+          <div ref={attachHorizontalWheelScroll} {...stylex.props(styles.searchFiltersDiv)}>
+            <HoverHighlightGroup xstyle={styles.searchFiltersRow}>
+              {renderDatabaseFacet(state)}
+              <span {...stylex.props(styles.searchFiltersSpan)} aria-hidden="true" />
+              {controls}
+            </HoverHighlightGroup>
+          </div>
+        </ScrollFade>
+        <BasketSlot label="暂存篮" />
+      </div>
     </fieldset>
   );
 }
@@ -1035,6 +1040,8 @@ const styles = stylex.create({
   dateSegmentSelectSelectItem: {
     fontVariantNumeric: 'tabular-nums',
   },
+  databaseSpace: { minWidth: 0, overflow: 'hidden' },
+  desktopHeader: { display: 'flex', alignItems: 'center', minWidth: 0, columnGap: '0.5rem' },
   mobileHeader: {
     display: 'flex',
     alignItems: 'center',
@@ -1050,6 +1057,8 @@ const styles = stylex.create({
     rotate: '180deg',
   },
   searchFiltersDiv: {
+    minWidth: 0,
+    flex: '1',
     marginInline: {
       default: '-1rem',
       '@media (min-width: 40rem)': '-1.25rem',
@@ -1115,6 +1124,8 @@ const styles = stylex.create({
     height: '0.875rem',
   },
   renderDatabaseFacetRevealItem: {
+    minWidth: 0,
+    maxWidth: '100%',
     flexShrink: 0,
   },
   renderDatabaseFacetSkeleton: {

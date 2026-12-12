@@ -443,7 +443,7 @@ const styles = stylex.create({
     height: '0.875rem',
   },
   flatDatabase: {
-    maxWidth: 'min(16rem, calc(100vw - 9rem))',
+    maxWidth: { default: '100%', '@media (min-width: 40rem)': '16rem' },
     borderRadius: '7px',
     backgroundColor: {
       default: 'transparent',

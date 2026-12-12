@@ -5,10 +5,13 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ComponentProps,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
+import { useTransientState } from '@/lib/use-transient-state';
 import { useQuery } from '@tanstack/react-query';
 import * as stylex from '@stylexjs/stylex';
 import { ArticleDetailDialogContent } from '@/components/feature/article-detail-dialog-content';
@@ -27,6 +30,55 @@ type Page = {
 type ReadingPage = Page & { neighbors: ReturnType<typeof getNeighbors> };
 
 const MOBILE_READER = createContext<((page: Page) => void) | null>(null);
+
+type ReadingChange = (value: boolean) => Promise<unknown>;
+type ReadingNotice = { message: string; undo?: () => void };
+const READING_FEEDBACK = createContext<
+  ((change: ReadingChange, value: boolean, message: string) => void) | null
+>(null);
+
+/** Share one undo action across the workspace, including articles removed from the list. */
+export function useReadingFeedback() {
+  return useContext(READING_FEEDBACK);
+}
+
+/** Keep responses from earlier gestures from replacing the most recent undo action. */
+function ReadingFeedback({ children }: { children: ReactNode }) {
+  const [notice, setNotice] = useTransientState<ReadingNotice | null>(null, 5000);
+  const lastAction = useRef(0);
+
+  /** Wait for the server before offering to restore the previous flag. */
+  async function apply(change: ReadingChange, value: boolean, message?: string) {
+    const sequence = ++lastAction.current;
+    setNotice(null);
+    try {
+      await change(value);
+      if (sequence !== lastAction.current) return;
+      setNotice(
+        message ? { message, undo: () => void apply(change, !value) } : { message: '已撤销' },
+      );
+    } catch {
+      if (sequence === lastAction.current) setNotice({ message: '操作未完成，请重试' });
+    }
+  }
+  return (
+    <READING_FEEDBACK.Provider value={apply}>
+      {children}
+      {notice &&
+        createPortal(
+          <div {...stylex.props(styles.feedback)}>
+            <output>{notice.message}</output>
+            {notice.undo && (
+              <Button variant="ghost" size="sm" xstyle={styles.undo} onClick={notice.undo}>
+                撤销
+              </Button>
+            )}
+          </div>,
+          document.body,
+        )}
+    </READING_FEEDBACK.Provider>
+  );
+}
 
 /** Hand the workspace a row's current details when opening or changing articles. */
 export function useMobileArticleReader() {
@@ -84,7 +136,7 @@ export function MobileArticleReader({
           if (!open) setPage(null);
         }}
       >
-        {children}
+        <ReadingFeedback>{children}</ReadingFeedback>
         {enabled && page && (
           <ArticleDetailDialogContent
             {...page.detail}
@@ -170,6 +222,36 @@ function ReaderFooter({ page }: { page: ReadingPage }) {
 }
 
 const styles = stylex.create({
+  feedback: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '1rem',
+    justifyContent: 'space-between',
+    position: 'fixed',
+    left: '50%',
+    transform: 'translateX(-50%)',
+    zIndex: 40,
+    bottom: {
+      default: 'calc(4.5rem + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))',
+      '@media (min-width: 48rem)': '1.25rem',
+    },
+    width: { default: 'calc(100% - 2rem)', '@media (min-width: 40rem)': '20rem' },
+    paddingInline: '1rem',
+    minHeight: '3rem',
+    borderRadius: '10px',
+    fontSize: '13px',
+    backgroundColor: colors.foreground,
+    color: colors.background,
+  },
+  undo: {
+    height: '2.75rem',
+    fontWeight: 700,
+    color: colors.background,
+    backgroundColor: {
+      default: 'transparent',
+      ':hover': `color-mix(in oklab, ${colors.background} 12%, transparent)`,
+    },
+  },
   footer: {
     display: 'flex',
     alignItems: 'center',

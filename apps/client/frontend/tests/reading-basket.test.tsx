@@ -8,7 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, test, vi } from 'vite-plus/test';
 
-import { ReadingBasket } from '@/components/reading/reading-basket';
+import { BasketSlot, ReadingBasket } from '@/components/reading/reading-basket';
 import { SelectionExport } from '@/components/reading/selection-export';
 import { FavoritesPageContent } from '@/components/favorites/favorites-page-content';
 import { CLIENT_PLATFORM } from '@/lib/platform';
@@ -89,6 +89,27 @@ async function openBasket() {
   await screen.findByRole('checkbox', { name: /选择 Study beta/ });
   return user;
 }
+
+test('moves the basket trigger into the active header without losing selection', async () => {
+  const user = userEvent.setup();
+  const view = await renderWithQuery(
+    <ReadingBasket>
+      <BasketSlot label="暂存篮" />
+    </ReadingBasket>,
+  );
+  const trigger = screen.getByRole('button', { name: '暂存篮，已暂存 3 篇' });
+  expect(trigger.closest('[data-basket-slot]')).toHaveAttribute('data-basket-slot', '暂存篮');
+  await user.click(trigger);
+  await user.click(await screen.findByRole('checkbox', { name: /选择 Study beta/ }));
+  await user.keyboard('{Escape}');
+  view.rerender(
+    <ReadingBasket>
+      <BasketSlot key="another" label="管理暂存" />
+    </ReadingBasket>,
+  );
+  await user.click(await screen.findByRole('button', { name: '管理暂存，已暂存 3 篇' }));
+  expect(await screen.findByRole('checkbox', { name: /选择 Study beta/ })).toBeChecked();
+});
 
 test('keeps the two-paper comparison focused without selection help or an empty pager', async () => {
   BASKET.items = BASKET.items.slice(0, 2);
