@@ -72,6 +72,7 @@ function installBasketFixtures() {
     }),
     http.get('http://localhost/api/journals/:journalId', ({ request }) =>
       HttpResponse.json({
+        utd_rating: 'UTD24',
         abs_rating: new URL(request.url).searchParams.get('db') === 'alpha.sqlite' ? '4*' : '3',
       }),
     ),
@@ -89,6 +90,19 @@ async function openBasket() {
   return user;
 }
 
+test('keeps the two-paper comparison focused without selection help or an empty pager', async () => {
+  BASKET.items = BASKET.items.slice(0, 2);
+  const user = await openBasket();
+  await user.click(screen.getByRole('button', { name: '全选' }));
+  await user.click(screen.getByRole('button', { name: '对比 2 篇' }));
+  expect(screen.getByRole('dialog', { name: '双篇对比' })).toBeVisible();
+  expect(screen.queryByText(/勾选两篇/)).toBeNull();
+  expect(screen.queryByRole('button', { name: '下一篇' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '上一篇' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: '返回暂存篮' }));
+  expect(screen.getByText(/勾选两篇/)).toBeVisible();
+});
+
 /** Keep the first checked item fixed through candidate changes and mark missing values. */
 async function comparesAcrossDatabases() {
   const user = await openBasket();
@@ -98,6 +112,7 @@ async function comparesAcrossDatabases() {
   const fixed = screen.getByRole('article', { name: '固定基准' });
   const second = screen.getByRole('article', { name: '候选文献' });
   expect(await within(fixed).findByText('ABS 3')).toBeInTheDocument();
+  expect(within(fixed).getByText('UTD24')).toBeVisible();
   expect(within(fixed).getByText('Original abstract from beta.sqlite')).toBeInTheDocument();
   expect(await within(second).findByText('ABS 4*')).toBeInTheDocument();
   expect(within(second).getByText('摘要未收录')).toBeInTheDocument();

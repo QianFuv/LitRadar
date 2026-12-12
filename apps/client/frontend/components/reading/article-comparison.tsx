@@ -50,20 +50,25 @@ function ComparisonColumn({ item, isBase }: { item: ReadingReference; isBase: bo
   });
   const ratings = JOURNAL_RATING_SYSTEMS.flatMap(({ key, label }) => {
     const value = journal.data?.[key];
-    return value ? [`${label} ${value}`] : [];
+    if (!value) return [];
+    return [value.startsWith(label) ? value : `${label} ${value}`];
   });
   const label = isBase ? '固定基准' : '候选文献';
   return (
     <article aria-label={label} {...stylex.props(styles.column, !isBase && styles.right)}>
-      <header {...stylex.props(styles.cell)}>
+      <header {...stylex.props(styles.cell, styles.heading)}>
         <p {...stylex.props(styles.label)}>
-          {isBase ? 'A' : 'B'}　{label}
+          <span aria-hidden="true" {...stylex.props(styles.letter, isBase && styles.base)}>
+            {isBase ? 'A' : 'B'}
+          </span>
+          {label}
         </p>
-        <p {...stylex.props(styles.meta)}>{item.dbName}</p>
         {article ? (
           <>
             <h3 {...stylex.props(styles.title)}>{getArticleDisplayTitle(article)}</h3>
-            <p {...stylex.props(styles.meta)}>{article.authors?.join('; ') || '作者未收录'}</p>
+            <p {...stylex.props(styles.meta, styles.authors)}>
+              {article.authors?.join(' · ') || '作者未收录'}
+            </p>
             {article.retraction_dois?.length > 0 && (
               <p role="note" {...stylex.props(styles.retraction)}>
                 已撤稿 · 撤稿声明 DOI {article.retraction_dois.join(' / ')}
@@ -83,25 +88,31 @@ function ComparisonColumn({ item, isBase }: { item: ReadingReference; isBase: bo
       </header>
       {article && (
         <>
-          <div {...stylex.props(styles.cell)}>
+          <div {...stylex.props(styles.cell, styles.journal)}>
             <p {...stylex.props(styles.meta)}>
               {publicationDate(article)} · {journal.data?.area || '领域未知'}
             </p>
             <strong>{article.journal_title || journal.data?.title || '期刊未收录'}</strong>
-            <p>
+            <p {...stylex.props(styles.ratings)}>
               {journal.isError
                 ? '期刊信息暂不可用'
                 : journal.isLoading
                   ? '正在读取期刊…'
-                  : ratings.join(' · ') || '评级未收录'}
+                  : ratings.length
+                    ? ratings.map((rating) => (
+                        <span key={rating} {...stylex.props(styles.rating)}>
+                          {rating}
+                        </span>
+                      ))
+                    : '评级未收录'}
             </p>
           </div>
           <section {...stylex.props(styles.cell)}>
-            <h4 {...stylex.props(styles.meta)}>摘要原文</h4>
+            <h4 {...stylex.props(styles.label)}>摘要原文</h4>
             <p {...stylex.props(styles.abstract)}>{article.abstract?.trim() || '摘要未收录'}</p>
           </section>
           <section {...stylex.props(styles.cell)}>
-            <h4 {...stylex.props(styles.meta)}>出版信息</h4>
+            <h4 {...stylex.props(styles.label)}>出版信息</h4>
             <p>{sourceDetails(article, journal.data)}</p>
             <p>
               {article.open_access == null
@@ -111,8 +122,14 @@ function ComparisonColumn({ item, isBase }: { item: ReadingReference; isBase: bo
                   : '非开放获取'}
               {article.in_press && ' · 预发表'}
             </p>
-            <p>DOI　{article.doi || '未收录'}</p>
-            <p>PMID　{article.pmid || '未收录'}</p>
+            <dl {...stylex.props(styles.identifiers)}>
+              <dt {...stylex.props(styles.meta)}>DOI</dt>
+              <dd>{article.doi || '未收录'}</dd>
+              <dt {...stylex.props(styles.meta)}>PMID</dt>
+              <dd>{article.pmid || '未收录'}</dd>
+              <dt {...stylex.props(styles.meta)}>来源</dt>
+              <dd>{item.dbName}</dd>
+            </dl>
           </section>
         </>
       )}
@@ -160,13 +177,51 @@ const styles = stylex.create({
     borderTopWidth: '1px',
     borderColor: colors.border,
   },
-  label: { fontWeight: 700, color: colors.primaryText },
+  heading: {
+    display: 'flex',
+    flexDirection: 'column',
+    backgroundColor: `color-mix(in oklab, ${colors.info} 25%, transparent)`,
+  },
+  letter: {
+    display: 'inline-grid',
+    placeItems: 'center',
+    width: '1.375rem',
+    height: '1.375rem',
+    borderRadius: '5px',
+    backgroundColor: colors.accent,
+    color: colors.foreground,
+  },
+  base: { backgroundColor: colors.info, color: colors.infoForeground },
+  label: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '0.5rem',
+    fontSize: '12px',
+    fontWeight: 700,
+    color: colors.mutedForeground,
+    marginBottom: '0.375rem',
+  },
+  authors: { marginTop: 'auto' },
+  journal: { display: 'grid', alignContent: 'start', gap: '0.375rem' },
+  ratings: { display: 'flex', flexWrap: 'wrap', gap: '0.375rem', fontSize: '12px' },
+  rating: { backgroundColor: colors.accent, borderRadius: '4px', paddingInline: '0.375rem' },
+  identifiers: {
+    display: 'grid',
+    gridTemplateColumns: {
+      default: 'minmax(0,1fr)',
+      '@media (min-width: 40rem)': 'max-content minmax(0, 1fr)',
+    },
+    columnGap: '0.75rem',
+    marginTop: '0.375rem',
+    alignItems: 'baseline',
+  },
   meta: { color: colors.mutedForeground, fontSize: '12px', fontWeight: 400 },
   title: {
     fontWeight: 700,
     fontSize: { default: '14px', '@media (min-width: 40rem)': '18px' },
     lineHeight: 1.5,
     marginBlock: '0.5rem',
+    textWrap: 'balance',
   },
   abstract: {
     whiteSpace: 'pre-wrap',

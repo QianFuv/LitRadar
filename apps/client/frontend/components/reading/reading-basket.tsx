@@ -14,7 +14,7 @@ import {
   type ReadingReference,
 } from '@/components/reading/article-comparison';
 import { SelectionExport } from '@/components/reading/selection-export';
-import { BookmarkCheck, X } from '@/components/ui/animated-icons';
+import { ArrowLeft, BookmarkCheck, X } from '@/components/ui/animated-icons';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -116,12 +116,14 @@ function ComparisonView({
   candidate,
   onChange,
   onBack,
+  isError,
 }: {
   items: ReadingReference[];
   base: ReadingReference;
   candidate: ReadingReference;
   onChange: (base: ReadingReference, candidate: ReadingReference) => void;
   onBack: () => void;
+  isError: boolean;
 }) {
   const others = items.filter((item) => itemKey(item) !== itemKey(base));
   const index = others.findIndex((item) => itemKey(item) === itemKey(candidate));
@@ -129,38 +131,74 @@ function ComparisonView({
   const next = others[index + 1];
   return (
     <>
-      <div {...stylex.props(styles.toolbar)}>
-        <Button variant="ghost" size="sm" onClick={onBack}>
-          返回暂存篮
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => onChange(candidate, base)}>
-          交换基准
-        </Button>
+      <div>
+        <div {...stylex.props(styles.compareHeader)}>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label="返回暂存篮"
+            title="返回暂存篮"
+            xstyle={styles.back}
+            onClick={onBack}
+          >
+            <ArrowLeft aria-hidden="true" />
+            <span {...stylex.props(styles.backLabel)}>暂存篮</span>
+          </Button>
+          <DialogTitle xstyle={styles.compareTitle}>双篇对比</DialogTitle>
+          <Button
+            variant="outline"
+            size="sm"
+            xstyle={styles.swap}
+            onClick={() => onChange(candidate, base)}
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 8h17l-4-4M21 16H4l4 4" />
+            </svg>
+            交换基准
+          </Button>
+        </div>
+        {isError && (
+          <DialogDescription xstyle={styles.syncWarning}>
+            同步失败，当前显示上一次的内容。
+          </DialogDescription>
+        )}
       </div>
-      <div key={itemKey(candidate)} {...stylex.props(styles.scroll)}>
+      <div key={itemKey(candidate)} {...stylex.props(styles.scroll, styles.compareScroll)}>
         <ArticleComparison base={base} candidate={candidate} />
       </div>
-      <div {...stylex.props(styles.pager)}>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!previous}
-          onClick={() => previous && onChange(base, previous)}
-        >
-          上一篇
-        </Button>
-        <output>
-          候选 {index + 1} / {others.length}
-        </output>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!next}
-          onClick={() => next && onChange(base, next)}
-        >
-          下一篇
-        </Button>
-      </div>
+      {others.length > 1 && (
+        <div {...stylex.props(styles.pager, styles.comparePager)}>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!previous}
+            onClick={() => previous && onChange(base, previous)}
+          >
+            上一篇
+          </Button>
+          <output>
+            候选 {index + 1} / {others.length}
+          </output>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!next}
+            onClick={() => next && onChange(base, next)}
+          >
+            下一篇
+          </Button>
+        </div>
+      )}
     </>
   );
 }
@@ -241,31 +279,34 @@ function BasketContent({
 
   const [base, candidate] = selected;
   const isAllSelected = count === items.length;
+  const isPairOpen = isComparing && Boolean(base && candidate);
   return (
     <Dialog open={isOpen} onOpenChange={setIsOpen}>
       <DialogTrigger render={<Button variant="outline" xstyle={styles.launcher} />}>
         <BookmarkCheck aria-hidden="true" />
         已暂存 {items.length} 篇
       </DialogTrigger>
-      <DialogContent xstyle={styles.dialog}>
-        <div {...stylex.props(styles.header)}>
-          <DialogTitle>暂存篮 · {items.length} 篇</DialogTitle>
-          <DialogDescription>
-            {isError
-              ? '同步失败，当前显示上一次的内容。'
-              : '勾选两篇即可对比，先选的一篇固定在左侧。'}
-          </DialogDescription>
-        </div>
-        {isComparing && base && candidate ? (
+      <DialogContent xstyle={[styles.dialog, isPairOpen && styles.comparison]}>
+        {isPairOpen ? (
           <ComparisonView
             items={items}
             base={base}
             candidate={candidate}
+            isError={isError}
             onChange={(first, second) => changeSelection([itemKey(first), itemKey(second)])}
             onBack={() => setIsComparing(false)}
           />
         ) : (
           <>
+            <div {...stylex.props(styles.header)}>
+              <DialogTitle>暂存篮 · {items.length} 篇</DialogTitle>
+              <DialogDescription>
+                {isError
+                  ? '同步失败，当前显示上一次的内容。'
+                  : '勾选两篇即可对比，先选的一篇固定在左侧。'}
+              </DialogDescription>
+            </div>
+
             <div {...stylex.props(styles.toolbar)}>
               <Button
                 variant="ghost"
@@ -439,6 +480,38 @@ const styles = stylex.create({
       'calc(100dvh - 2rem - var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) - var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))',
     padding: { default: '0.75rem', '@media (min-width: 40rem)': '1.25rem' },
     gap: '0.75rem',
+  },
+  comparison: { padding: 0, gap: 0, gridTemplateRows: 'auto minmax(5.5rem, 1fr) auto' },
+  compareHeader: {
+    display: 'flex',
+    alignItems: 'center',
+    minHeight: { default: '4.75rem', '@media (min-width: 48rem)': '4.5rem' },
+    paddingInlineStart: { default: '0.5rem', '@media (min-width: 40rem)': '1rem' },
+    paddingInlineEnd: '4.25rem',
+    gap: '0.5rem',
+  },
+  back: { color: colors.mutedForeground, minWidth: '2.75rem', minHeight: '2.75rem' },
+  backLabel: { display: { default: 'none', '@media (min-width: 32rem)': 'inline' } },
+  compareTitle: {
+    fontSize: { default: '1rem', '@media (min-width: 40rem)': '1.125rem' },
+    paddingInlineStart: '0.75rem',
+    borderInlineStartWidth: '1px',
+    borderInlineStartStyle: 'solid',
+    borderColor: colors.border,
+    whiteSpace: 'nowrap',
+  },
+  swap: {
+    marginInlineStart: 'auto',
+    minHeight: { default: '2.75rem', '@media (min-width: 48rem)': '2.25rem' },
+  },
+  syncWarning: { paddingInline: '1.25rem', paddingBottom: '0.75rem', color: colors.destructive },
+  compareScroll: { scrollbarGutter: 'auto' },
+  comparePager: {
+    paddingBlock: '0.75rem',
+    paddingInline: '1.25rem',
+    borderTopStyle: 'solid',
+    borderTopWidth: '1px',
+    borderColor: colors.border,
   },
   header: { paddingRight: '2.5rem', overflowWrap: 'anywhere' },
   toolbar: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' },

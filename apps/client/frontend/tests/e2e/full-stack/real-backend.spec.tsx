@@ -545,19 +545,20 @@ async function readingJourney({ page }: { page: Page }): Promise<void> {
   const basket = page.getByRole('dialog', { name: /暂存篮/ });
   await basket.getByRole('button', { name: '全选' }).click();
   await basket.getByRole('button', { name: '对比 2 篇' }).click();
-  await expect(basket.getByText(ARTICLE_TITLE, { exact: true })).toBeVisible();
-  await expect(basket.getByText(SECOND_RATED_ARTICLE_TITLE, { exact: true })).toBeVisible();
-  await expect(basket.getByText('摘要原文', { exact: true })).toHaveCount(2);
-  await expect(basket.getByText('正在读取期刊…')).toHaveCount(0);
-  await basket.screenshot({
+  const comparison = page.getByRole('dialog', { name: '双篇对比' });
+  await expect(comparison.getByText(ARTICLE_TITLE, { exact: true })).toBeVisible();
+  await expect(comparison.getByText(SECOND_RATED_ARTICLE_TITLE, { exact: true })).toBeVisible();
+  await expect(comparison.getByText('摘要原文', { exact: true })).toHaveCount(2);
+  await expect(comparison.getByText('正在读取期刊…')).toHaveCount(0);
+  await comparison.screenshot({
     path: '../../../output/ui/reading-comparison.png',
     animations: 'disabled',
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect
-    .poll(() => basket.evaluate((node) => node.scrollWidth - node.clientWidth))
+    .poll(() => comparison.evaluate((node) => node.scrollWidth - node.clientWidth))
     .toBeLessThanOrEqual(1);
-  await basket.screenshot({
+  await comparison.screenshot({
     path: '../../../output/ui/reading-comparison-phone.png',
     animations: 'disabled',
   });
