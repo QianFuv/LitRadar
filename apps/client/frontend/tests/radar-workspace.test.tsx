@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, expect, test, vi } from 'vite-plus/test';
 
+import { ReadingBasket } from '@/components/reading/reading-basket';
 import { RadarWorkspaceView } from '@/components/radar/radar-workspace-view';
 import type { RecommendationBatch } from '@/lib/api/radar';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
@@ -26,7 +27,11 @@ const LATEST: RecommendationBatch = {
 /** Mount at the same authenticated boundary as the application. */
 function AuthenticatedRadar() {
   const { user } = useAuth();
-  return user ? <RadarWorkspaceView /> : null;
+  return user ? (
+    <ReadingBasket>
+      <RadarWorkspaceView />
+    </ReadingBasket>
+  ) : null;
 }
 
 /** Track all article queries and forbid any dispatch or model work. */
@@ -103,10 +108,27 @@ async function readsOnlyActiveBatch() {
   expect(screen.getByText('写入文件夹 0 篇')).toBeInTheDocument();
   expect(screen.getByText('已发送至 PushPlus')).toBeInTheDocument();
   expect(requested).toEqual(['first.sqlite / 150']);
-  expect(screen.getByRole('link', { name: '追踪文件夹' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: '追踪设置' })).toHaveAttribute(
+    'href',
+    '/?view=radar&settings=tracking',
+  );
+  expect(screen.getByRole('button', { name: /管理暂存/ })).toBeVisible();
+  const more = screen.getByRole('button', { name: '更多雷达操作' });
+  await user.click(more);
+  expect(await screen.findByRole('menuitem', { name: '通知与推送' })).toHaveAttribute(
+    'href',
+    '/?view=radar&settings=notifications',
+  );
+  expect(screen.getByRole('menuitem', { name: '期刊周报' })).toHaveAttribute(
+    'href',
+    '/?view=weekly-updates',
+  );
+  expect(screen.getByRole('menuitem', { name: '追踪文件夹' })).toHaveAttribute(
     'href',
     '/?view=favorites&folder=4',
   );
+  await user.keyboard('{Escape}');
+  expect(more).toHaveFocus();
   screen.getByRole('combobox', { name: '切换推荐批次' }).focus();
   await openSelectFromKeyboard(user);
   await user.keyboard('{End}{Enter}');

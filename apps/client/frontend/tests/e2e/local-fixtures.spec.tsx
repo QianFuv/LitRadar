@@ -2437,6 +2437,28 @@ async function pinnedFilterHeaderTest({ page }: { page: Page }): Promise<void> {
 
 test('keeps the filter header pinned above scrolling results', pinnedFilterHeaderTest);
 
+test('keeps radar navigation compact and restores keyboard focus to the menu', async ({ page }) => {
+  await page.route('**/api/**', serveTrackingApi);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.goto('/?view=radar');
+  const more = page.getByRole('button', { name: '更多雷达操作' });
+  await expect(more).toBeInViewport();
+  await more.press('Enter');
+  await expect(page.getByRole('menuitem', { name: '期刊周报' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(more).toBeFocused();
+  await page.getByRole('radio', { name: '文献推荐' }).press('ArrowRight');
+  await expect(page.getByRole('radio', { name: /暂存/ })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByText('暂存中还没有文献')).toBeVisible();
+  await more.press('Enter');
+  await page.getByRole('menuitem', { name: '通知与推送' }).click();
+  const settings = page.getByRole('dialog');
+  await expect(settings).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(more).toBeFocused();
+});
+
 test('bounds and restores the search split without changing the narrow layout', async ({
   page,
 }) => {

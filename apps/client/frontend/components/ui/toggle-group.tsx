@@ -23,6 +23,8 @@ type ToggleGroupProps<Value extends string> = Omit<
   value: Value;
   /** Called with the newly selected segment. */
   onValueChange: (value: Value) => void;
+  /** Override the selected surface when the group is presented as navigation. */
+  indicatorXstyle?: stylex.StyleXStyles;
   xstyle?: stylex.StyleXStyles;
 };
 
@@ -36,6 +38,7 @@ type ToggleGroupProps<Value extends string> = Omit<
  */
 function ToggleGroup<Value extends string>({
   xstyle,
+  indicatorXstyle,
   value,
   onValueChange,
   children,
@@ -54,7 +57,7 @@ function ToggleGroup<Value extends string>({
         value={value}
         click={false}
         transition={SELECTION_SPRING}
-        {...stylex.props(styles.selectedSurface)}
+        {...stylex.props(styles.selectedSurface, indicatorXstyle)}
       >
         {children}
       </Highlight>

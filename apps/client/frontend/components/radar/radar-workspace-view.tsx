@@ -2,7 +2,7 @@
  * Personal reading desk for stored recommendation batches and the cross-device reading basket.
  */
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import * as stylex from '@stylexjs/stylex';
@@ -12,6 +12,22 @@ import { ArticleListSkeleton } from '@/components/feature/article-list-card';
 import { useVisiblePageList } from '@/components/feature/use-visible-page-list';
 import { WorkspaceShell } from '@/components/feature/workspace-shell';
 import { Button } from '@/components/ui/button';
+import { BasketSlot } from '@/components/reading/reading-basket';
+import { SECTIONED_DIALOG_RETURN_FOCUS_ATTRIBUTE } from '@/components/feature/sectioned-dialog';
+import {
+  Bell,
+  CalendarDays,
+  Folder,
+  MoreHorizontal,
+  SlidersHorizontal,
+} from '@/components/ui/animated-icons';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import {
   Select,
   SelectContent,
@@ -173,6 +189,7 @@ export function RadarWorkspaceView() {
   const tracking = useQuery(trackingStatusQuery());
   const basket = useReadingBasket();
   const folder = tracking.data?.tracking_folder;
+  const menuTrigger = useRef<HTMLButtonElement>(null);
   const isBasket = source === 'basket';
   const isLoading = isBasket ? basket.isLoading : batches.isPending;
   const isError = isBasket ? basket.isError : batches.isError;
@@ -187,44 +204,88 @@ export function RadarWorkspaceView() {
         <div {...stylex.props(styles.header)}>
           <div {...stylex.props(styles.row, styles.between)}>
             <h1 {...stylex.props(styles.title)}>今日雷达</h1>
-            <nav aria-label="追踪与推送" {...stylex.props(styles.row)}>
+            <div {...stylex.props(styles.tools)}>
               <Link
                 to="/"
                 search={{ view: 'radar', settings: 'tracking' }}
                 {...stylex.props(styles.link)}
               >
-                研究方向
+                <SlidersHorizontal aria-hidden="true" xstyle={styles.icon} />
+                追踪设置
               </Link>
-              <Link
-                to="/"
-                search={{ view: 'radar', settings: 'notifications' }}
-                {...stylex.props(styles.link)}
-              >
-                通知与推送
-              </Link>
-            </nav>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  ref={menuTrigger}
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="更多雷达操作"
+                      title="更多雷达操作"
+                      xstyle={styles.more}
+                    />
+                  }
+                >
+                  <MoreHorizontal aria-hidden="true" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    render={
+                      <Link
+                        to="/"
+                        search={{ view: 'radar', settings: 'notifications' }}
+                        onClick={(event) => {
+                          if (
+                            event.button === 0 &&
+                            !event.ctrlKey &&
+                            !event.metaKey &&
+                            !event.altKey &&
+                            !event.shiftKey
+                          )
+                            menuTrigger.current?.setAttribute(
+                              SECTIONED_DIALOG_RETURN_FOCUS_ATTRIBUTE,
+                              '',
+                            );
+                        }}
+                      />
+                    }
+                  >
+                    <Bell aria-hidden="true" />
+                    通知与推送
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem render={<Link to="/" search={{ view: 'weekly-updates' }} />}>
+                    <CalendarDays aria-hidden="true" />
+                    期刊周报
+                  </DropdownMenuItem>
+                  {folder && (
+                    <DropdownMenuItem
+                      render={<Link to="/" search={{ view: 'favorites', folder: folder.id }} />}
+                    >
+                      <Folder aria-hidden="true" />
+                      追踪文件夹
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </div>
           <div {...stylex.props(styles.row, styles.between)}>
-            <ToggleGroup aria-label="阅读来源" value={source} onValueChange={setSource}>
-              <ToggleGroupItem value="recommendations">文献推荐</ToggleGroupItem>
-              <ToggleGroupItem value="basket">
+            <ToggleGroup
+              aria-label="阅读来源"
+              value={source}
+              onValueChange={setSource}
+              xstyle={styles.sources}
+              indicatorXstyle={styles.indicator}
+            >
+              <ToggleGroupItem value="recommendations" xstyle={styles.source}>
+                文献推荐
+              </ToggleGroupItem>
+              <ToggleGroupItem value="basket" xstyle={styles.source}>
                 暂存{!basket.isLoading && !basket.isError && ` ${basket.items.length}`}
               </ToggleGroupItem>
             </ToggleGroup>
-            <nav aria-label="更多文献" {...stylex.props(styles.row)}>
-              <Link to="/" search={{ view: 'weekly-updates' }} {...stylex.props(styles.link)}>
-                期刊周报
-              </Link>
-              {folder && (
-                <Link
-                  to="/"
-                  search={{ view: 'favorites', folder: folder.id }}
-                  {...stylex.props(styles.link)}
-                >
-                  追踪文件夹
-                </Link>
-              )}
-            </nav>
+            <BasketSlot label="管理暂存" showCount={false} />
           </div>
         </div>
       }
@@ -273,7 +334,44 @@ export function RadarWorkspaceView() {
 const styles = stylex.create({
   header: {
     display: 'grid',
-    gap: '0.5rem',
+    marginTop: '-0.5rem',
+    marginBottom: '-0.75rem',
+    gap: '0.25rem',
+    paddingInline: { default: '0.25rem', '@media (min-width: 40rem)': '0.5rem' },
+  },
+  tools: { display: 'flex', alignItems: 'center', gap: '0.5rem' },
+  icon: { width: '0.9375rem', height: '0.9375rem' },
+  more: {
+    color: colors.mutedForeground,
+    width: { default: '2.75rem', '@media (min-width: 48rem)': '2rem' },
+    height: { default: '2.75rem', '@media (min-width: 48rem)': '2rem' },
+  },
+  sources: { borderWidth: 0, padding: 0, gap: '1.25rem' },
+  indicator: {
+    backgroundColor: colors.primary,
+    borderRadius: 0,
+    top: 'auto',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: '2px',
+  },
+  source: {
+    fontSize: '13px',
+    height: '2.75rem',
+    paddingInline: 0,
+    borderRadius: 0,
+    color: {
+      default: colors.mutedForeground,
+      ':is([data-checked])': colors.primaryText,
+      ':hover': {
+        default: null,
+        '@media (hover: hover)': {
+          default: colors.foreground,
+          ':is([data-checked])': colors.primaryText,
+        },
+      },
+    },
   },
   row: {
     display: 'flex',
@@ -290,6 +388,7 @@ const styles = stylex.create({
   },
   link: {
     display: 'inline-flex',
+    gap: '0.375rem',
     alignItems: 'center',
     minHeight: { default: '2.75rem', '@media (min-width: 48rem)': '2rem' },
     fontSize: '13px',
