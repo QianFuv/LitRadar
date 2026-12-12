@@ -35,6 +35,7 @@ import {
   type Article,
   type JournalRecord,
 } from '@/lib/api';
+import { renderArticleText } from '@/components/reading/article-text';
 import { FavoriteButton } from '@/components/feature/favorite-button';
 import { RelatedArticles } from '@/components/feature/related-articles';
 import { HoverHighlightGroup, hoverHighlightItemProps } from '@/components/ui/hover-highlight';
@@ -538,7 +539,9 @@ function renderArticleDetailBody(
           </span>
         </h3>
         <p data-abstract="" {...stylex.props(styles.renderArticleDetailBodyP2)}>
-          {article.abstract ? state.highlightText(article.abstract) : '暂无摘要。'}
+          {article.abstract
+            ? renderArticleText(article.abstract, state.highlightText)
+            : '暂无摘要。'}
         </p>
       </section>
 
@@ -1169,7 +1172,9 @@ function renderArticleDetailHeader(state: ArticleDetailViewState, variant: Artic
           variant === 'pane' ? styles.articleDetailTitlePane : styles.articleDetailTitleNotPane,
         )}
       >
-        {highlightText(getArticleDisplayTitle(article))}
+        {canCopyTitle
+          ? renderArticleText(getArticleDisplayTitle(article), highlightText)
+          : highlightText(getArticleDisplayTitle(article))}
         <CopyButton
           variant="ghost"
           size="icon-sm"

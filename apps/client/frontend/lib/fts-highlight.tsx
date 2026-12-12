@@ -390,20 +390,29 @@ export function createFtsHighlightPattern(terms: readonly FtsHighlightTerm[]): R
  * Build a renderer that marks the operands of an FTS query inside article text.
  *
  * @param query - FTS query submitted to article search.
- * @returns Function rendering text with its matches highlighted.
+ * @returns Render text matches or highlight a whole replacement when its source matches.
  */
 export function useFtsHighlighter(
   query: string | null | undefined,
-): (text: string | null | undefined) => ReactNode {
+): (text: string | null | undefined, replacement?: ReactNode) => ReactNode {
   const highlightPattern = useMemo(
     () => createFtsHighlightPattern(parseFtsHighlightTerms(query)),
     [query],
   );
 
   return useCallback(
-    (text: string | null | undefined) => {
+    (text: string | null | undefined, replacement?: ReactNode) => {
       if (!text) return null;
-      if (!highlightPattern) return text;
+      if (!highlightPattern) return replacement ?? text;
+      if (replacement !== undefined) {
+        return text.search(highlightPattern) < 0 ? (
+          replacement
+        ) : (
+          <span data-slot="search-highlight" {...stylex.props(styles.useFtsHighlighterSpan)}>
+            {replacement}
+          </span>
+        );
+      }
 
       return text.split(highlightPattern).map((part, index) =>
         index % 2 === 1 ? (

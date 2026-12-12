@@ -5,7 +5,8 @@
 import * as stylex from '@stylexjs/stylex';
 import { useQuery } from '@tanstack/react-query';
 import { articleQuery, journalQuery, type Article, type JournalRecord } from '@/lib/api';
-import { getArticleDisplayTitle } from '@/lib/article-title';
+import { renderArticleText } from '@/components/reading/article-text';
+import { getArticleDisplayTitle, hasArticleTitle } from '@/lib/article-title';
 import { JOURNAL_RATING_SYSTEMS } from '@/lib/journal-ratings';
 import { colors } from '@/lib/theme.stylex';
 import { Button } from '@/components/ui/button';
@@ -65,7 +66,11 @@ function ComparisonColumn({ item, isBase }: { item: ReadingReference; isBase: bo
         </p>
         {article ? (
           <>
-            <h3 {...stylex.props(styles.title)}>{getArticleDisplayTitle(article)}</h3>
+            <h3 {...stylex.props(styles.title)}>
+              {hasArticleTitle(article)
+                ? renderArticleText(article.title.trim())
+                : getArticleDisplayTitle(article)}
+            </h3>
             <p {...stylex.props(styles.meta, styles.authors)}>
               {article.authors?.join(' · ') || '作者未收录'}
             </p>
@@ -109,7 +114,9 @@ function ComparisonColumn({ item, isBase }: { item: ReadingReference; isBase: bo
           </div>
           <section {...stylex.props(styles.cell)}>
             <h4 {...stylex.props(styles.label)}>摘要原文</h4>
-            <p {...stylex.props(styles.abstract)}>{article.abstract?.trim() || '摘要未收录'}</p>
+            <p {...stylex.props(styles.abstract)}>
+              {renderArticleText(article.abstract?.trim() || '摘要未收录')}
+            </p>
           </section>
           <section {...stylex.props(styles.cell)}>
             <h4 {...stylex.props(styles.label)}>出版信息</h4>

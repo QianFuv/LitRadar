@@ -2492,6 +2492,63 @@ test('bounds and restores the search split without changing the narrow layout', 
   await expect.poll(width).toBe(390);
 });
 
+test('typesets article math within the desktop and phone reader widths', async ({ page }) => {
+  const title = 'Rational functions on the projective line from a computational viewpoint';
+  await page.route('/api/**', async (route) => {
+    if (new URL(route.request().url()).pathname !== '/api/articles') {
+      return serveInterfacePolishApi(route);
+    }
+    await fulfillJson(route, {
+      items: [
+        {
+          article_id: '9223361829786306001',
+          journal_title: 'Journal of Symbolic Computation',
+          title,
+          authors: ['Eslam Badr', 'Elira Shaska', 'Tony Shaska'],
+          date: '2027-05',
+          abstract:
+            'An explicit invariant-theoretic description of the moduli space $\\mathcal{M}_3^1$ of degree-three rational maps on $\\mathbb{P}^1$ is developed. ' +
+            'A cubic map $\\phi$ is represented, up to conjugation, by the pair of binary forms $(f, g) \\in V_4 \\oplus V_2$ arising from its Clebsch--Gordan decomposition. ' +
+            'Weighted projective invariants $\\xi_0, ..., \\xi_5$ embed $\\mathcal{M}_3^1$ into $\\mathbb{P}^5(2,2,3,3,4,6)$. ' +
+            '$$x_1 + x_2 + x_3 + x_4 + x_5 + x_6 + x_7 + x_8 + x_9 = 1$$',
+        },
+      ],
+      page: { total: 1, limit: 50, offset: 0, next_cursor: null, has_more: false },
+    });
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/?q=cubic');
+  const card = page.getByRole('button', { name: articleTriggerName(title) });
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await card.click();
+    const reader =
+      width === 320 ? page.getByRole('dialog') : page.getByRole('region', { name: '阅读台' });
+    const abstract = reader.locator('[data-abstract]');
+    await expect(abstract.locator('math')).toHaveCount(8);
+    await expect(abstract.locator('.katex-html').first()).toBeVisible();
+    await expect(abstract.locator('[data-slot="search-highlight"]')).toHaveText('cubic');
+    await page.evaluate(() => document.fonts.ready);
+    expect(
+      await abstract.evaluate((node) => node.scrollWidth - node.clientWidth),
+    ).toBeLessThanOrEqual(1);
+    if (width === 320) {
+      await expect(reader.getByRole('button', { name: '关闭', exact: true })).toBeInViewport();
+      expect(
+        await abstract.locator('.katex-display').evaluate((node) => {
+          const wrapper = node.parentElement!;
+          return (
+            wrapper.scrollWidth > wrapper.clientWidth &&
+            getComputedStyle(wrapper).overflowX === 'auto'
+          );
+        }),
+      ).toBe(true);
+    }
+    await page.screenshot({ path: '../../../output/ui/article-math-' + width + '.png' });
+  }
+});
+
 test('jumps to a late match and reads across mobile result pages', async ({ page }) => {
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url());

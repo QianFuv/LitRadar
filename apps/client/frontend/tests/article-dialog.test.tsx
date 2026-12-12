@@ -185,6 +185,36 @@ async function highlightsSearchTermsInDetails(): Promise<void> {
   ]);
 }
 
+test('renders article math without splitting commands, currency or malformed input', async () => {
+  registerArticleDialogHandlers();
+  const user = userEvent.setup();
+  await renderArticleCard(
+    {
+      ...SAFE_ARTICLE,
+      title: 'Rational maps on $\\mathbb{P}^1$',
+      abstract:
+        'Maps $\\mathcal{M}_3^1$ and $(f, g) \\in V_4 \\oplus V_2$ with $1$ and $\\xi_i$. ' +
+        'Costs $10 to $20 and \\$5. \\(x^2\\) \\[y^3\\] $$z_1$$ ' +
+        '$\\badcommand{x}$, $\\includegraphics{https://example.org/image}$ and $incomplete.',
+    },
+    '/?q=maps+mathcal',
+  );
+  await user.click(screen.getByRole('button', { name: /^查看文章详情：/ }));
+  const dialog = await screen.findByRole('dialog');
+  const abstract = dialog.querySelector('[data-abstract]')!;
+  await waitFor(() => expect(abstract.querySelectorAll('math')).toHaveLength(7));
+  expect(dialog.querySelector('[data-slot="article-detail-title"] math msup')).not.toBeNull();
+  expect(abstract.querySelector('math msubsup')).not.toBeNull();
+  expect(abstract.querySelectorAll('.katex-display')).toHaveLength(2);
+  expect(abstract.querySelector('[data-slot="search-highlight"]')).toHaveTextContent('Maps');
+  expect(abstract.querySelector('[data-slot="search-highlight"] math')).not.toBeNull();
+  expect(abstract).toHaveTextContent('Costs $10 to $20 and \\$5.');
+  expect(abstract).toHaveTextContent('$\\badcommand{x}$');
+  expect(abstract).toHaveTextContent('$incomplete.');
+  expect(abstract).toHaveTextContent('$\\includegraphics{https://example.org/image}$');
+  expect(abstract.querySelector('img')).toBeNull();
+});
+
 /** Verify the row metadata lists ordered authors before the journal metadata. */
 async function showsAuthorsBeforeJournal(): Promise<void> {
   registerArticleDialogHandlers();

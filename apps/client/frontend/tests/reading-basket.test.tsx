@@ -64,7 +64,12 @@ function installBasketFixtures() {
         journal_title: 'Journal One',
         title: `Study ${database}`,
         authors: ['Jane Smith'],
-        abstract: database === 'alpha.sqlite' ? null : `Original abstract from ${database}`,
+        abstract:
+          database === 'gamma.sqlite'
+            ? 'Maps on $\\mathbb{P}^1$'
+            : database === 'alpha.sqlite'
+              ? null
+              : `Original abstract from ${database}`,
         date: '2025-01-01',
         date_precision: 'year',
         retraction_dois: database === 'alpha.sqlite' ? ['10.0000/retracted'] : [],
@@ -143,6 +148,11 @@ async function comparesAcrossDatabases() {
   await user.click(screen.getByRole('button', { name: '下一篇' }));
   expect(screen.getByRole('article', { name: '固定基准' })).toHaveTextContent('Study beta.sqlite');
   expect(screen.getByRole('article', { name: '候选文献' })).toHaveTextContent('Study gamma.sqlite');
+  await waitFor(() =>
+    expect(
+      screen.getByRole('article', { name: '候选文献' }).querySelector('math msup'),
+    ).not.toBeNull(),
+  );
   await user.click(screen.getByRole('button', { name: '交换基准' }));
   expect(screen.getByRole('article', { name: '固定基准' })).toHaveTextContent('Study gamma.sqlite');
   await user.click(screen.getByRole('button', { name: '返回暂存篮' }));
