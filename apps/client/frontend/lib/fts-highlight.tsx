@@ -33,6 +33,31 @@ type ParenthesisFrame = {
 /** Recognized boolean and proximity operators. */
 const FTS_OPERATORS = new Set(['AND', 'OR', 'NOT', 'NEAR']);
 
+/** Common English function words that add noise to unquoted multi-word highlights. */
+const HIGHLIGHT_STOP_WORDS = new Set([
+  'the',
+  'for',
+  'from',
+  'with',
+  'into',
+  'are',
+  'was',
+  'were',
+  'been',
+  'has',
+  'have',
+  'had',
+  'this',
+  'that',
+  'these',
+  'those',
+  'which',
+  'their',
+  'its',
+  'but',
+  'than',
+]);
+
 /** Syntax characters that affect operand extraction. */
 const FTS_SYMBOLS = new Set(['(', ')', '{', '}', ':', ',', '*']);
 
@@ -265,7 +290,7 @@ function appendFtsHighlightTerm(
 }
 
 /**
- * Extract operands that may be highlighted from an FTS query.
+ * Extract highlight operands, keeping common words when searched alone, quoted or prefixed.
  *
  * The original query is never rewritten or interpreted as an executable search expression.
  *
@@ -278,8 +303,7 @@ export function parseFtsHighlightTerms(query: string | null | undefined): FtsHig
   }
 
   const tokens = tokenizeFtsQuery(query);
-  const terms: FtsHighlightTerm[] = [];
-  const seenTerms = new Set<string>();
+  const operandIndexes: number[] = [];
   const parenthesisFrames: ParenthesisFrame[] = [];
   let braceDepth = 0;
 
@@ -291,10 +315,24 @@ export function parseFtsHighlightTerms(query: string | null | undefined): FtsHig
     }
     const nextToken = tokens[index + 1];
     if (isFtsHighlightOperand(token, nextToken, parenthesisFrames, braceDepth)) {
-      appendFtsHighlightTerm(token, nextToken, terms, seenTerms);
+      operandIndexes.push(index);
     }
   }
 
+  const terms: FtsHighlightTerm[] = [];
+  const seenTerms = new Set<string>();
+  for (const index of operandIndexes) {
+    const token = tokens[index];
+    const nextToken = tokens[index + 1];
+    if (
+      operandIndexes.length > 1 &&
+      token.kind === 'word' &&
+      !(nextToken?.kind === 'symbol' && nextToken.value === '*') &&
+      HIGHLIGHT_STOP_WORDS.has(token.value.toLowerCase())
+    )
+      continue;
+    appendFtsHighlightTerm(token, nextToken, terms, seenTerms);
+  }
   return terms;
 }
 
@@ -367,7 +405,7 @@ function compareHighlightTerms(left: FtsHighlightTerm, right: FtsHighlightTerm):
 }
 
 /**
- * Build the matcher used to split article text into highlighted and plain segments.
+ * Match neighboring hits as a single span, preserving punctuation and the original whitespace.
  *
  * @param terms - Terms returned by the highlight parser.
  * @returns A case-insensitive Unicode matcher, or null when construction is not possible.
@@ -379,8 +417,9 @@ export function createFtsHighlightPattern(terms: readonly FtsHighlightTerm[]): R
   }
 
   try {
-    const alternatives = usableTerms.map(buildHighlightAlternative);
-    return new RegExp(`(${alternatives.join('|')})`, 'giu');
+    const operand = `(?:${usableTerms.map(buildHighlightAlternative).join('|')})`;
+    const adjacent = usableTerms.length > 1 ? `(?:\\s+${operand})*` : '';
+    return new RegExp(`(${operand}${adjacent})`, 'giu');
   } catch {
     return null;
   }

@@ -2510,6 +2510,7 @@ test('typesets article math within the desktop and phone reader widths', async (
             'An explicit invariant-theoretic description of the moduli space $\\mathcal{M}_3^1$ of degree-three rational maps on $\\mathbb{P}^1$ is developed. ' +
             'A cubic map $\\phi$ is represented, up to conjugation, by the pair of binary forms $(f, g) \\in V_4 \\oplus V_2$ arising from its Clebsch--Gordan decomposition. ' +
             'Weighted projective invariants $\\xi_0, ..., \\xi_5$ embed $\\mathcal{M}_3^1$ into $\\mathbb{P}^5(2,2,3,3,4,6)$. ' +
+            'The absolute invariants are rational functions of the coordinates. ' +
             '$$x_1 + x_2 + x_3 + x_4 + x_5 + x_6 + x_7 + x_8 + x_9 = 1$$',
         },
       ],
@@ -2518,20 +2519,22 @@ test('typesets article math within the desktop and phone reader widths', async (
   });
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/?q=cubic');
+  await page.goto('/?q=Rational+functions+on+the+projective+line');
   const card = page.getByRole('button', { name: articleTriggerName(title) });
   for (const width of [1280, 320]) {
     await page.setViewportSize({ width, height: 844 });
     const excerpt = card.locator('[data-match-excerpt]');
     await expect(excerpt.locator('math').first()).toBeAttached();
-    await expect(excerpt.locator('[data-slot="search-highlight"]')).toHaveText('cubic');
+    await expect(excerpt.locator('[data-slot="search-highlight"]').first()).toHaveText('rational');
+    await expect(excerpt).not.toContainText('moduli space');
     await excerpt.click();
     const reader =
       width === 320 ? page.getByRole('dialog') : page.getByRole('region', { name: '阅读台' });
     const abstract = reader.locator('[data-abstract]');
     await expect(abstract.locator('math')).toHaveCount(8);
     await expect(abstract.locator('.katex-html').first()).toBeVisible();
-    await expect(abstract.locator('[data-slot="search-highlight"]')).toHaveText('cubic');
+    const highlights = abstract.locator('[data-slot="search-highlight"]');
+    await expect(highlights).toHaveText(['rational', 'projective', 'rational functions']);
     await page.evaluate(() => document.fonts.ready);
     expect(
       await abstract.evaluate((node) => node.scrollWidth - node.clientWidth),
@@ -2548,7 +2551,7 @@ test('typesets article math within the desktop and phone reader widths', async (
         }),
       ).toBe(true);
     }
-    await expect(abstract.locator('[data-slot="search-highlight"]')).toBeInViewport();
+    await expect(highlights.first()).toBeInViewport();
     await page.screenshot({ path: '../../../output/ui/article-math-' + width + '.png' });
   }
 });

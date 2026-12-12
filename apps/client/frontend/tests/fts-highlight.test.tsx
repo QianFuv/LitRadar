@@ -110,6 +110,28 @@ function handlesMalformedInput(): void {
 }
 
 describe('FTS highlight parsing', () => {
+  test('mutes standalone English filler words and joins adjacent hits without changing the text', () => {
+    const query = 'Rational functions on the projective line';
+    expect(
+      collectHighlights('The rational maps on the projective line are rational  functions.', query),
+    ).toEqual(['rational', 'projective line', 'rational  functions']);
+    expect(
+      collectHighlights(
+        'The projective, rational functions from isogenies',
+        'the projective rational functions from isogenies',
+      ),
+    ).toEqual(['projective', 'rational functions', 'isogenies']);
+    expect(collectHighlights('The use of AI', 'the AI')).toEqual([]);
+  });
+
+  test('respects standalone, quoted and prefix searches for common words', () => {
+    expect(collectHighlights('The theory of the graph', 'the')).toEqual(['The', 'the']);
+    expect(collectHighlights('The theorem', '"the" OR graph')).toEqual(['The']);
+    expect(collectHighlights('The theory of the graph', '"the graph" OR maps')).toEqual([
+      'the graph',
+    ]);
+    expect(collectHighlights('Theorem from algebra', 'the* OR group')).toEqual(['The']);
+  });
   test('extracts NEAR operands without syntax tokens', extractsNearOperands);
   test('ignores field selectors, punctuation, and boolean operators', ignoresFtsSyntax);
   test('matches prefix terms only at token starts', respectsPrefixBoundaries);
