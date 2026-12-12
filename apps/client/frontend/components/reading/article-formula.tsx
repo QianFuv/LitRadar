@@ -5,7 +5,10 @@ import 'katex/dist/katex.min.css';
 import 'katex/contrib/copy-tex';
 import { memo } from 'react';
 
-/** Isolate the renderer's DOM and leave malformed source readable. */
+/**
+ * Isolate the renderer's DOM and leave malformed source readable.
+ * Ignore TeX's italic correction while preserving its source for copying and subscripts.
+ */
 function ArticleFormula({ source, compact }: { source: string; compact: boolean }) {
   const displayMode = !compact && (source.startsWith('$$') || source.startsWith('\\['));
   const delimiter = source.startsWith('$') && !source.startsWith('$$') ? 1 : 2;
@@ -17,6 +20,7 @@ function ArticleFormula({ source, compact }: { source: string; compact: boolean 
         try {
           render(source.slice(delimiter, -delimiter), node, {
             displayMode,
+            macros: { '\\/': '' },
             trust: () => {
               throw new Error('Untrusted article command');
             },

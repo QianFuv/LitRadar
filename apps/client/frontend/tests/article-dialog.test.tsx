@@ -108,15 +108,17 @@ function registerArticleDialogHandlers(): void {
  *
  * @param article - Article fixture to render.
  * @param url - Workspace URL the card is rendered at.
+ * @returns The trigger located without asking jsdom for computed styles on MathML nodes.
  */
-async function renderArticleCard(article: Article, url = WORKSPACE_URL): Promise<void> {
+async function renderArticleCard(article: Article, url = WORKSPACE_URL): Promise<HTMLElement> {
   await renderWithQuery(
     <AuthProvider>
       <AuthenticatedArticleFixture article={article} />
     </AuthProvider>,
     { url },
   );
-  await screen.findByRole('button', { name: /^查看文章详情：/ });
+  const label = await screen.findByText('查看文章详情：');
+  return label.closest<HTMLElement>('[role="button"]')!;
 }
 
 /** Mount the private article fixture only after server authentication is resolved. */
@@ -185,10 +187,39 @@ async function highlightsSearchTermsInDetails(): Promise<void> {
   ]);
 }
 
+test('keeps the finite-field subscript and original TeX when an italic correction precedes it', async () => {
+  registerArticleDialogHandlers();
+  const user = userEvent.setup();
+  const formulas = [
+    'f\\in\\mathbb{F}\\/_q(x)',
+    '\\mathbb{F}\\/_q',
+    'y\\in\\mathbb{F}\\/_q',
+    'x\\in\\mathbb{F}\\/_q',
+    'f(x)=y',
+  ];
+  const card = await renderArticleCard({
+    ...SAFE_ARTICLE,
+    title: 'Constructing Permutation Rational Functions from Isogenies',
+    abstract: '$' + formulas.join('$ and $') + '$.',
+  });
+  await waitFor(() => expect(card.querySelectorAll('math msub')).toHaveLength(4));
+  await user.click(card);
+  const dialog = await screen.findByRole('dialog');
+  expect(Array.from(dialog.querySelectorAll('math msub'), (node) => node.textContent)).toEqual([
+    'Fq',
+    'Fq',
+    'Fq',
+    'Fq',
+  ]);
+  expect(
+    Array.from(dialog.querySelectorAll('math annotation'), (node) => node.textContent),
+  ).toEqual(formulas);
+});
+
 test('renders article math without splitting commands, currency or malformed input', async () => {
   registerArticleDialogHandlers();
   const user = userEvent.setup();
-  await renderArticleCard(
+  const card = await renderArticleCard(
     {
       ...SAFE_ARTICLE,
       title: 'Rational maps on $\\mathbb{P}^1$',
@@ -199,7 +230,6 @@ test('renders article math without splitting commands, currency or malformed inp
     },
     '/?q=maps+mathcal',
   );
-  const card = screen.getByRole('button', { name: /^查看文章详情：/ });
   await waitFor(() => expect(card.querySelectorAll('math')).toHaveLength(8));
   expect(card.querySelector('.katex-display')).toBeNull();
   await user.click(card);
