@@ -3,6 +3,8 @@
  */
 
 import { useCallback, useMemo, type ReactNode } from 'react';
+import { stopwords as englishStopwords } from '@zbsearch/stopwords/english';
+import { stopwords as mandarinStopwords } from '@zbsearch/stopwords/mandarin';
 import * as stylex from '@stylexjs/stylex';
 import { colors } from '@/lib/theme.stylex';
 
@@ -33,30 +35,8 @@ type ParenthesisFrame = {
 /** Recognized boolean and proximity operators. */
 const FTS_OPERATORS = new Set(['AND', 'OR', 'NOT', 'NEAR']);
 
-/** Common English function words that add noise to unquoted multi-word highlights. */
-const HIGHLIGHT_STOP_WORDS = new Set([
-  'the',
-  'for',
-  'from',
-  'with',
-  'into',
-  'are',
-  'was',
-  'were',
-  'been',
-  'has',
-  'have',
-  'had',
-  'this',
-  'that',
-  'these',
-  'those',
-  'which',
-  'their',
-  'its',
-  'but',
-  'than',
-]);
+/** Suppress common words only in visual highlights for multi-operand searches. */
+const HIGHLIGHT_STOP_WORDS = new Set([...englishStopwords, ...mandarinStopwords]);
 
 /** Syntax characters that affect operand extraction. */
 const FTS_SYMBOLS = new Set(['(', ')', '{', '}', ':', ',', '*']);
@@ -405,7 +385,7 @@ function compareHighlightTerms(left: FtsHighlightTerm, right: FtsHighlightTerm):
 }
 
 /**
- * Match neighboring hits as a single span, preserving punctuation and the original whitespace.
+ * Join hits separated by whitespace or touching at a Han character boundary.
  *
  * @param terms - Terms returned by the highlight parser.
  * @returns A case-insensitive Unicode matcher, or null when construction is not possible.
@@ -418,7 +398,8 @@ export function createFtsHighlightPattern(terms: readonly FtsHighlightTerm[]): R
 
   try {
     const operand = `(?:${usableTerms.map(buildHighlightAlternative).join('|')})`;
-    const adjacent = usableTerms.length > 1 ? `(?:\\s+${operand})*` : '';
+    const separator = `(?:\\s+|(?<=${CJK_PATTERN.source})(?=${CJK_PATTERN.source}))`;
+    const adjacent = usableTerms.length > 1 ? `(?:${separator}${operand})*` : '';
     return new RegExp(`(${operand}${adjacent})`, 'giu');
   } catch {
     return null;

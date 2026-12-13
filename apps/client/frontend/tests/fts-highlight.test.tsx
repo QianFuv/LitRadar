@@ -110,6 +110,33 @@ function handlesMalformedInput(): void {
 }
 
 describe('FTS highlight parsing', () => {
+  test('uses the upstream dictionaries without suppressing academic terms', () => {
+    expect(collectHighlights('More data from the study', 'more data from the study')).toEqual([
+      'data',
+      'study',
+    ]);
+    expect(
+      collectHighlights(
+        '本文基于模型，分析研究结果及影响机制。',
+        '本文 基于 模型 分析 研究 结果 影响机制',
+      ),
+    ).toEqual(['本文', '模型', '分析研究', '影响机制']);
+    expect(collectHighlights('基于研究', '基于')).toEqual(['基于']);
+    expect(collectHighlights('基于研究', '"基于" OR 方法')).toEqual(['基于']);
+    expect(collectHighlights('基于研究', '基于* OR 方法')).toEqual(['基于']);
+  });
+
+  test('joins contiguous Chinese matches without crossing punctuation or an unmatched character', () => {
+    const query = '数字化 转型';
+    expect(collectHighlights('数字化转型、数字化，转型与数字化的转型', query)).toEqual([
+      '数字化转型',
+      '数字化',
+      '转型',
+      '数字化',
+      '转型',
+    ]);
+  });
+
   test('mutes standalone English filler words and joins adjacent hits without changing the text', () => {
     const query = 'Rational functions on the projective line';
     expect(

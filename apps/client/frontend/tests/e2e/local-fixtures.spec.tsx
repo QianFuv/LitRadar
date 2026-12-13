@@ -2570,7 +2570,10 @@ test('jumps to a late match and reads across mobile result pages', async ({ page
           title: 'Reading sample ' + index,
           authors: ['Browser Fixture'],
           date: '2026-07-15',
-          abstract: 'Background and context. '.repeat(170) + 'needle in a long abstract.',
+          abstract:
+            '基于已有研究。' +
+            'Background and context. '.repeat(170) +
+            '数字化转型。A needle in a long abstract.',
         },
       ],
       page: {
@@ -2583,12 +2586,17 @@ test('jumps to a late match and reads across mobile result pages', async ({ page
     });
   });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/?q=needle');
+  await page.goto('/?q=基于+数字化+转型+needle');
   const excerpt = page.locator('[data-match-excerpt]').first();
-  await expect(excerpt).toContainText('needle');
+  await expect(excerpt.locator('[data-slot="search-highlight"]')).toHaveText([
+    '数字化转型',
+    'needle',
+  ]);
   await excerpt.click();
   const dialog = page.getByRole('dialog', { name: /Reading sample/ });
-  await expect(dialog.locator('[data-abstract] [data-slot="search-highlight"]')).toBeInViewport();
+  const highlights = dialog.locator('[data-abstract] [data-slot="search-highlight"]');
+  await expect(highlights).toHaveText(['数字化转型', 'needle']);
+  await expect(highlights.first()).toBeInViewport();
   await dialog.getByRole('button', { name: '下一篇' }).click();
   await expect(dialog).toHaveAccessibleName(/Reading sample 2/);
   await dialog.getByRole('button', { name: '上一篇' }).click();
