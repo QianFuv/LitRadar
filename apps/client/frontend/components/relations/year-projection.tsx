@@ -82,7 +82,7 @@ export function buildYearScene(graph: RelationGraph) {
   return { points, layers, edges };
 }
 
-/** Project points through the same rotated camera as the year rings and their axes. */
+/** Project the graph and split each circular year outline into camera-facing and rear arcs. */
 export function projectYears(
   scene: ReturnType<typeof buildYearScene>,
   camera: YearCamera,
@@ -95,16 +95,24 @@ export function projectYears(
   const tilt = Math.sin(pitch);
   const elevation = Math.cos(pitch);
 
-  /** Rotate around the time axis and tilt towards the viewer before perspective division. */
+  /** Apply pitch and perspective to a point already rotated around the time axis. */
   function project({ x, y, z }: SpatialPoint) {
-    const depth = x * vertical + z * horizontal;
-    const distance = depth * elevation - y * tilt;
+    const distance = z * elevation - y * tilt;
     const perspective = 5 / (5 - distance);
     return {
-      x: (x * horizontal - z * vertical) * perspective,
-      y: (y * elevation + depth * tilt) * perspective,
+      x: x * perspective,
+      y: (y * elevation + z * tilt) * perspective,
       z: distance,
     };
+  }
+
+  /** Rotate the camera target and each paper together, leaving the circular guides stationary. */
+  function projectNode({ x, y, z }: SpatialPoint) {
+    return project({
+      x: x * horizontal - z * vertical,
+      y,
+      z: x * vertical + z * horizontal,
+    });
   }
 
   const rings = scene.layers.map(({ year, y }) => {
@@ -120,7 +128,7 @@ export function projectYears(
   const scale =
     zoom * Math.min(Math.max(1, width / 2 - 46) / radiusX, Math.max(1, height / 2 - 34) / radiusY);
   const center = scene.points.find((node) => node.id === centerId);
-  const origin = center ? project(center) : { x: 0, y: 0 };
+  const origin = center ? projectNode(center) : { x: 0, y: 0 };
 
   /** Map the selected camera target to the middle of the available reading surface. */
   function screen(point: SpatialPoint) {
@@ -131,22 +139,29 @@ export function projectYears(
     };
   }
 
-  const nodes = scene.points.map((point) => ({ ...point, ...screen(project(point)) }));
+  const nodes = scene.points.map((point) => {
+    const position = screen(projectNode(point));
+    const proximity = Math.max(0, Math.min(1, (position.z + 1) / 2));
+    return { ...point, ...position, proximity };
+  });
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const edges = scene.edges.map(({ from, to, isCross }) => ({
     source: byId.get(from)!,
     target: byId.get(to)!,
     isCross,
   }));
-  const layers = rings.map(({ year, outline, middle }) => ({
-    year,
-    y: screen(middle).y,
-    outline: outline
-      .map((point) => {
-        const { x, y } = screen(point);
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-      })
-      .join(' '),
-  }));
+  const layers = rings.map(({ year, outline, middle }) => {
+    const coordinates = outline.map((point) => {
+      const { x, y } = screen(point);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    });
+    const halfway = coordinates.length / 2;
+    return {
+      year,
+      y: screen(middle).y,
+      front: coordinates.slice(0, halfway + 1).join(' '),
+      rear: [...coordinates.slice(halfway), coordinates[0]].join(' '),
+    };
+  });
   return { nodes, layers, edges };
 }

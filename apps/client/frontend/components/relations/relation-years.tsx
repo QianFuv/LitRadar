@@ -2,7 +2,15 @@
  * Interactive year layers for exploring related papers without changing the saved 2D layout.
  */
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { Maximize, Minus, Plus } from '@/components/ui/animated-icons';
 import { Button } from '@/components/ui/button';
@@ -34,7 +42,7 @@ function rotate(camera: YearCamera, yaw: number, pitch: number): YearCamera {
   };
 }
 
-/** Let one title occupy each label area, giving the selected paper priority. */
+/** Reserve label space for the selection first, then for the closest visible papers. */
 function visibleLabels(
   nodes: ReturnType<typeof projectYears>['nodes'],
   selectedId: string,
@@ -44,12 +52,13 @@ function visibleLabels(
   const labels = new Map<string, number>();
   const occupied: { x: number; y: number }[] = [];
   const order = nodes.toSorted(
-    (first, second) => Number(second.id === selectedId) - Number(first.id === selectedId),
+    (first, second) =>
+      Number(second.id === selectedId) - Number(first.id === selectedId) || second.z - first.z,
   );
   for (const node of order) {
     if (node.x < 0 || node.x > width || node.y < 0 || node.y > height) continue;
     const x = Math.min(width - 70, Math.max(70, node.x));
-    const y = node.y + 21;
+    const y = node.y + 25;
     if (
       node.id !== selectedId &&
       (occupied.some((point) => Math.abs(x - point.x) < 137 && Math.abs(y - point.y) < 24) ||
@@ -74,6 +83,7 @@ export function RelationYears({
   onToggle,
   onRead,
 }: YearProps) {
+  const gradientId = useId();
   const stage = useRef<HTMLElement>(null);
   const orbit = useRef<Orbit | null>(null);
   const [size, setSize] = useState({ width: 640, height: 480 });
@@ -222,13 +232,22 @@ export function RelationYears({
             return (
               <g key={layer.year ?? 'unknown'} {...stylex.props(isActive && styles.active)}>
                 <polygon
-                  points={layer.outline}
+                  points={`${layer.front} ${layer.rear}`}
                   fill="currentColor"
                   fillOpacity={isActive ? 0.045 : 0.012}
-                  stroke="currentColor"
-                  strokeOpacity={isActive ? 0.48 : 0.25}
-                  strokeDasharray={layer.year === null ? '3 4' : undefined}
                 />
+                <g
+                  fill="none"
+                  stroke="currentColor"
+                  strokeDasharray={layer.year === null ? '3 4' : undefined}
+                >
+                  <polyline points={layer.rear} strokeOpacity={isActive ? 0.22 : 0.13} />
+                  <polyline
+                    points={layer.front}
+                    strokeOpacity={isActive ? 0.78 : 0.46}
+                    strokeWidth={1.5}
+                  />
+                </g>
                 {index % labelStride === 0 || isActive ? (
                   <text
                     x={8}
@@ -243,21 +262,42 @@ export function RelationYears({
               </g>
             );
           })}
-          {projection.edges.map(({ source, target, isCross }) => {
+          {projection.edges.map(({ source, target, isCross }, index) => {
             const isActive = source.id === selected.id || target.id === selected.id;
+            const proximity = (source.proximity + target.proximity) / 2;
+            const id = `${gradientId}-${index}`;
             return (
-              <line
-                key={`${source.id}/${target.id}`}
-                x1={source.x}
-                x2={target.x}
-                y1={source.y}
-                y2={target.y}
-                stroke="currentColor"
-                strokeWidth={isActive ? 1.65 : 1}
-                strokeOpacity={isActive ? 0.8 : 0.4}
-                strokeDasharray={isCross ? '4 4' : undefined}
-                {...stylex.props(isActive && styles.active)}
-              />
+              <g key={`${source.id}/${target.id}`} {...stylex.props(isActive && styles.active)}>
+                <linearGradient
+                  id={id}
+                  gradientUnits="userSpaceOnUse"
+                  x1={source.x}
+                  y1={source.y}
+                  x2={target.x}
+                  y2={target.y}
+                >
+                  <stop
+                    offset="0"
+                    stopColor="currentColor"
+                    stopOpacity={0.24 + 0.76 * source.proximity}
+                  />
+                  <stop
+                    offset="1"
+                    stopColor="currentColor"
+                    stopOpacity={0.24 + 0.76 * target.proximity}
+                  />
+                </linearGradient>
+                <line
+                  x1={source.x}
+                  x2={target.x}
+                  y1={source.y}
+                  y2={target.y}
+                  stroke={`url(#${id})`}
+                  strokeWidth={(isActive ? 1.65 : 1) * (0.55 + proximity)}
+                  strokeOpacity={isActive ? 1 : 0.58}
+                  strokeDasharray={isCross ? '4 4' : undefined}
+                />
+              </g>
             );
           })}
         </svg>
@@ -294,7 +334,10 @@ export function RelationYears({
               <span
                 {...stylex.props(
                   styles.dot,
-                  styles.depth((isRoot ? 15 : 10) * (1 + node.z * 0.22)),
+                  styles.depth(
+                    (isRoot ? 1.35 : 1) * (5 + 12 * node.proximity),
+                    isSelected ? 1 : node.proximity,
+                  ),
                   isSelected && styles.selected,
                   isRoot && styles.root,
                 )}
@@ -303,7 +346,7 @@ export function RelationYears({
                 <span
                   {...stylex.props(
                     styles.label,
-                    styles.shift(offset),
+                    styles.shift(offset, isSelected ? 1 : node.proximity),
                     isSelected && styles.selectedLabel,
                   )}
                 >
@@ -433,16 +476,19 @@ const styles = stylex.create({
   }),
   dot: {
     display: 'block',
-    backgroundColor: 'currentcolor',
     borderRadius: '50%',
     boxShadow: `0 0 0 2px ${colors.canvas}`,
   },
-  depth: (size: number) => ({ width: `${size}px`, height: `${size}px` }),
+  depth: (size: number, proximity: number) => ({
+    width: `${size}px`,
+    height: `${size}px`,
+    backgroundColor: `color-mix(in srgb, currentColor ${35 + 65 * proximity}%, ${colors.canvas})`,
+  }),
   root: { borderRadius: '3px', transform: 'rotate(45deg)' },
   selected: { boxShadow: `0 0 0 3px ${colors.canvas}, 0 0 0 5px currentcolor` },
   label: {
     position: 'absolute',
-    top: '2rem',
+    top: '2.25rem',
     fontSize: '11.5px',
     maxWidth: '8rem',
     width: 'max-content',
@@ -454,7 +500,10 @@ const styles = stylex.create({
     paddingInline: '3px',
     pointerEvents: 'none',
   },
-  shift: (x: number) => ({ transform: `translateX(${x}px)` }),
+  shift: (x: number, proximity: number) => ({
+    transform: `translateX(${x}px)`,
+    color: `color-mix(in srgb, currentColor ${74 + 26 * proximity}%, ${colors.canvas})`,
+  }),
   selectedLabel: { fontWeight: 700 },
   footer: {
     borderTopWidth: '1px',

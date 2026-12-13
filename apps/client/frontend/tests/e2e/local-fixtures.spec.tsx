@@ -3365,6 +3365,44 @@ test('keeps docked toolbar labels stable while access actions load', stableToolb
 test.describe('mobile relation graph', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
+  test('exchanges foreground and background styling after a half turn', async ({ page }) => {
+    await serveRelationGraphApi(page);
+    await page.goto(`/?view=relations&article=${hashedId(7)}&db=fixture`);
+    await expect(page.getByRole('button', { name: /^相关文章：/ })).toHaveCount(3);
+    await page.getByRole('radio', { name: '三维' }).tap();
+    const years = page.getByRole('region', { name: '按发表年份分层的三维关系图' });
+    const peers = years.getByRole('button', { name: /^相关文章：/ });
+    await expect(peers).toHaveCount(3);
+
+    /** Measure the painted dots separately from their fixed touch targets. */
+    function readDots() {
+      return peers.evaluateAll((buttons) =>
+        buttons.map((button) => {
+          const dot = getComputedStyle(button.firstElementChild!);
+          return { width: parseFloat(dot.width), color: dot.backgroundColor };
+        }),
+      );
+    }
+
+    const before = await readDots();
+    const widths = before.map((dot) => dot.width);
+    const nearest = widths.indexOf(Math.max(...widths));
+    const farthest = widths.indexOf(Math.min(...widths));
+    expect(before[nearest].width - before[farthest].width).toBeGreaterThan(6);
+    expect(before[nearest].color).not.toBe(before[farthest].color);
+    const orbit = years.getByRole('button', { name: /旋转视角/ });
+    for (let step = 0; step < 6; step += 1) await orbit.press('Enter');
+    const after = await readDots();
+    expect(after[farthest].width - after[nearest].width).toBeGreaterThan(6);
+    expect(after[nearest].color).not.toBe(before[nearest].color);
+    await expect(years.getByRole('button', { name: /^中心文章：/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await page.getByRole('button', { name: '适应窗口' }).tap();
+    expect(await readDots()).toEqual(before);
+  });
+
   test('expands branches by touch and opens the mobile article sheet', async ({ page }) => {
     await serveRelationGraphApi(page);
     RELATION_LABELS.set(hashedId(7), 'mobile');

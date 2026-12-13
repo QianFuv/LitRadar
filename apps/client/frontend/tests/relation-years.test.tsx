@@ -47,6 +47,21 @@ test('stacks equal years together, separates missing dates and preserves saved c
   expect(JSON.stringify(graph)).toBe(saved);
 });
 
+test('reverses depth cues for peers while keeping the year rings fixed during a half turn', () => {
+  const graph = exampleGraph();
+  graph.positions.a = { x: 0, y: 1 };
+  graph.positions.b = { x: 0, y: -1 };
+  graph.positions.c = { x: 1, y: 0 };
+  const scene = buildYearScene(graph);
+  const camera = { yaw: 0, pitch: 0.42, zoom: 1 };
+  const front = projectYears(scene, camera, 640, 480);
+  const back = projectYears(scene, { ...camera, yaw: Math.PI }, 640, 480);
+  expect(front.nodes[1].proximity).toBeGreaterThan(front.nodes[2].proximity);
+  expect(back.nodes[1].proximity).toBeCloseTo(front.nodes[2].proximity);
+  expect(back.nodes[2].proximity).toBeCloseTo(front.nodes[1].proximity);
+  expect(back.layers).toEqual(front.layers);
+});
+
 test('keeps every branch and cross link available in a full narrow scene', () => {
   const graph = expandRelationNode(exampleGraph(), 'a', [
     { article_id: 'b' },
@@ -75,6 +90,39 @@ test('shows only common words actually present in both titles', () => {
     ),
   ).toContain('平台');
   expect(sharedTitleWords(graph.nodes.root.article, graph.nodes.c.article)).toEqual([]);
+});
+
+test('gives the nearer of two overlapping papers the title and stronger link', () => {
+  const graph = exampleGraph();
+  graph.positions.a = { x: 0.65, y: 0.18 };
+  graph.positions.b = { x: 0.65, y: 0.22 };
+  graph.positions.c = { x: 1, y: 0 };
+  render(
+    <RelationYears
+      graph={graph}
+      selectedId="root"
+      loadingIds={new Set()}
+      onRead={vi.fn()}
+      onToggle={vi.fn()}
+      onSelect={vi.fn()}
+    />,
+  );
+  const stage = screen.getByRole('region', { name: '按发表年份分层的三维关系图' });
+  const first = within(stage).getByRole('button', { name: /Writers and graph learning/ });
+  const second = within(stage).getByRole('button', { name: /Another example/ });
+  const stops = stage.querySelectorAll('stop[offset="1"]');
+  expect(first.textContent).toBe('');
+  expect(second).toHaveTextContent('Another example');
+  expect(Number(stops[1].getAttribute('stop-opacity'))).toBeGreaterThan(
+    Number(stops[0].getAttribute('stop-opacity')),
+  );
+  const orbit = within(stage).getByRole('button', { name: /旋转视角/ });
+  for (let step = 0; step < 6; step += 1) fireEvent.click(orbit);
+  expect(first).toHaveTextContent('Writers and graph learning');
+  expect(second.textContent).toBe('');
+  expect(Number(stops[0].getAttribute('stop-opacity'))).toBeGreaterThan(
+    Number(stops[1].getAttribute('stop-opacity')),
+  );
 });
 
 test('keyboard orbit, zoom, fit and selected actions work without a pointer', () => {
