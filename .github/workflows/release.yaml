@@ -53,7 +53,7 @@ jobs:
         run: node scripts/ci-report.mjs summary
 
   publish:
-    name: Publish verified packages and image
+    name: Publish release
     needs: context
     if: needs.context.outputs.build == 'true'
     runs-on: ubuntu-26.04

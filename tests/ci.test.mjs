@@ -102,15 +102,29 @@ test("unknown lanes fail before native preparation", () => {
   assert.equal(result.stdout, "");
 });
 
-test("release prerequisites include every lane and obsolete quality runs are isolated from releases", () => {
+test("release prerequisites include every lane and only pull requests cancel superseded runs", () => {
   const ci = fs.readFileSync(".github/workflows/ci.yaml", "utf8");
   const backend = fs.readFileSync(".github/workflows/backend.yaml", "utf8");
-  assert.match(backend, /lane: \[regular, race\]/);
-  assert.match(backend, /os: \[ubuntu-26\.04, windows-latest\]/);
-  assert.match(backend, /fail-fast: false/);
-  assert.match(backend, /needs: checks\s+if: always\(\)/);
-  assert.match(backend, /test "\$CHECKS_RESULT" = success/);
+  const [linux, windows] = backend.split("\n  windows:\n");
+  assert.match(linux, /\n  linux:\s+name: Go Linux \(\$\{\{ matrix\.lane \}\}\)\s+runs-on: ubuntu-26\.04/);
+  assert.match(windows, /^ {4}name: Go Windows \(\$\{\{ matrix\.lane \}\}\)\s+runs-on: windows-latest/);
+  for (const job of [linux, windows]) {
+    assert.match(job, /fail-fast: false\s+matrix:\s+lane: \[regular, race\]/);
+    assert.match(job, /run: node apps\/server\/scripts\/check-go\.mjs \$\{\{ matrix\.lane \}\}/);
+    assert.match(job, /golangci-lint run \. \.\/apps\/server\/\.\.\./);
+  }
+  assert.match(linux, /sqlc diff -f apps\/server\/sqlc\.yaml/);
+  assert.match(linux, /sqlc-schema -check/);
+  assert.match(windows, /steps:\s+- name: Keep LF line endings\s+id: \w+\s+run: git config --global core\.autocrlf input/);
+  assert.match(windows, /cache: false/);
   assert.match(ci, /needs: \[release-rules, backend, frontend, package\]/);
+  assert(
+    ci.includes(
+      "group: ci-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.run_id }}",
+    ),
+    "Pushes to main must never share a cancellation group",
+  );
+  assert.equal(ci.match(/concurrency:/g).length, 1);
   for (const name of ["backend", "frontend", "package"]) {
     assert.match(
       ci,
@@ -118,12 +132,6 @@ test("release prerequisites include every lane and obsolete quality runs are iso
         `  ${name}:\\s+name: \\w+\\s+needs: release-rules\\s+if: \\$\\{\\{ !cancelled\\(\\) \\}\\}`,
       ),
       "Quality workflows must still execute when release-rule verification fails",
-    );
-    assert.match(
-      ci,
-      new RegExp(
-        `group: ${name}-.*format\\('release-\\{0\\}', github.run_id\\).*format\\('quality-\\{0\\}-\\{1\\}'`,
-      ),
     );
     const reusable = fs.readFileSync(`.github/workflows/${name}.yaml`, "utf8");
     assert(
@@ -135,4 +143,42 @@ test("release prerequisites include every lane and obsolete quality runs are iso
     backend,
     /key: go-build-.*matrix.lane.*inputs.source_ref \|\| github.sha/,
   );
+});
+
+test("workflow files, job ids and display names match the shared CI skeleton", () => {
+  const read = (name) => fs.readFileSync(`.github/workflows/${name}`, "utf8");
+  assert.deepEqual(fs.readdirSync(".github/workflows").sort(), [
+    "backend.yaml",
+    "ci.yaml",
+    "frontend.yaml",
+    "package.yaml",
+    "release.yaml",
+  ]);
+  const jobs = (text) =>
+    [...text.matchAll(/^ {2}([a-z-]+):\n {4}name: (.+)$/gm)].map(
+      ([, id, name]) => `${id}=${name}`,
+    );
+  assert.match(read("ci.yaml"), /^name: CI$/m);
+  assert.deepEqual(jobs(read("ci.yaml")), [
+    "release-rules=Release rules",
+    "backend=Backend",
+    "frontend=Frontend",
+    "package=Package",
+    "release=Release",
+  ]);
+  assert.match(read("backend.yaml"), /^name: Backend$/m);
+  assert.deepEqual(jobs(read("backend.yaml")), [
+    "linux=Go Linux (${{ matrix.lane }})",
+    "windows=Go Windows (${{ matrix.lane }})",
+  ]);
+  assert.match(read("frontend.yaml"), /^name: Frontend$/m);
+  assert.deepEqual(jobs(read("frontend.yaml")), ["frontend=Frontend checks"]);
+  assert.match(read("package.yaml"), /^name: Package$/m);
+  assert.match(read("release.yaml"), /^name: Release$/m);
+  assert.deepEqual(jobs(read("release.yaml")), [
+    "context=Validate version and source",
+    "publish=Publish release",
+    "promote=Update latest pointers",
+    "complete=Confirm complete release",
+  ]);
 });

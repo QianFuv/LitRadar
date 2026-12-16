@@ -1,4 +1,4 @@
-name: Reusable Go Checks
+name: Backend
 
 on:
   workflow_call:
@@ -22,20 +22,15 @@ permissions:
 
 jobs:
   # Stage 2: quality. Each lane preserves its complete check contract.
-  checks:
-    name: Go ${{ matrix.lane }} (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+  linux:
+    name: Go Linux (${{ matrix.lane }})
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-26.04, windows-latest]
         lane: [regular, race]
     steps:
-      - name: Keep LF line endings
-        id: keep_lf_line_endings
-        if: runner.os == 'Windows'
-        run: git config --global core.autocrlf input
       - name: Checkout source
         id: checkout_source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,15 +62,17 @@ jobs:
         env:
           LANE: ${{ matrix.lane }}
         run: |
-          echo "modules=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
-          echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
-          echo "bin=$(go env GOPATH)/bin" >> "$GITHUB_OUTPUT"
-          echo "exe=$(go env GOEXE)" >> "$GITHUB_OUTPUT"
           compiler=none
           if [ "$LANE" = race ]; then
             compiler=$(gcc --version | sha256sum | cut -d ' ' -f 1)
           fi
-          echo "compiler=$compiler" >> "$GITHUB_OUTPUT"
+          {
+            echo "modules=$(go env GOMODCACHE)"
+            echo "build=$(go env GOCACHE)"
+            echo "bin=$(go env GOPATH)/bin"
+            echo "exe=$(go env GOEXE)"
+            echo "compiler=$compiler"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Cache Go modules
         id: cache_go_modules
@@ -159,7 +156,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: backend-${{ matrix.os }}-${{ matrix.lane }}
+          name: backend-${{ runner.os }}-${{ matrix.lane }}
           path: test-results/go/
           if-no-files-found: error
           retention-days: 14
@@ -176,17 +173,137 @@ jobs:
           CI_REPORT_ROOT: test-results/go
         run: node scripts/ci-report.mjs summary
 
-  backend:
-    name: Go checks (${{ matrix.os }})
-    needs: checks
-    if: always()
-    runs-on: ubuntu-26.04
+  windows:
+    name: Go Windows (${{ matrix.lane }})
+    runs-on: windows-latest
+    timeout-minutes: 60
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-26.04, windows-latest]
+        lane: [regular, race]
     steps:
-      - name: Require all regular and race lanes
-        id: require_all_regular_and_race_lanes
+      - name: Keep LF line endings
+        id: keep_lf_line_endings
+        run: git config --global core.autocrlf input
+      - name: Checkout source
+        id: checkout_source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.source_ref || github.sha }}
+
+      - name: Set up Go
+        id: set_up_go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27.3"
+          cache: false
+
+      - name: Set up Node.js
+        id: set_up_node_js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26.11.1"
+
+      - name: Verify race detector C compiler
+        id: verify_race_detector_c_compiler
+        if: matrix.lane == 'race'
+        run: gcc --version
+
+      - name: Locate Go caches and compiler identity
+        id: cache
+        shell: bash
         env:
-          CHECKS_RESULT: ${{ needs.checks.result }}
-        run: test "$CHECKS_RESULT" = success
+          LANE: ${{ matrix.lane }}
+        run: |
+          compiler=none
+          if [ "$LANE" = race ]; then
+            compiler=$(gcc --version | sha256sum | cut -d ' ' -f 1)
+          fi
+          {
+            echo "modules=$(go env GOMODCACHE)"
+            echo "build=$(go env GOCACHE)"
+            echo "bin=$(go env GOPATH)/bin"
+            echo "exe=$(go env GOEXE)"
+            echo "compiler=$compiler"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Cache Go modules
+        id: cache_go_modules
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.cache.outputs.modules }}
+          key: go-mod-${{ runner.os }}-${{ runner.arch }}-${{ env.GOTOOLCHAIN }}-${{ hashFiles('go.mod', 'go.sum', 'third_party/go-sdk/go.mod', 'third_party/go-sdk/go.sum') }}
+
+      - name: Cache Go compilation by lane and source
+        id: cache_go_compilation_by_lane_and_source
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.cache.outputs.build }}
+          key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ env.GOTOOLCHAIN }}-${{ matrix.lane }}-${{ steps.cache.outputs.compiler }}-${{ hashFiles('go.mod', 'go.sum', 'third_party/**/go.mod', 'third_party/**/go.sum', 'apps/server/scripts/go-check-plan.mjs') }}-${{ inputs.source_ref || github.sha }}
+          restore-keys: |
+            go-build-${{ runner.os }}-${{ runner.arch }}-${{ env.GOTOOLCHAIN }}-${{ matrix.lane }}-${{ steps.cache.outputs.compiler }}-${{ hashFiles('go.mod', 'go.sum', 'third_party/**/go.mod', 'third_party/**/go.sum', 'apps/server/scripts/go-check-plan.mjs') }}-
+
+      - name: Cache backend tool binaries
+        id: cache_backend_tools
+        if: matrix.lane == 'regular'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.cache.outputs.bin }}/golangci-lint${{ steps.cache.outputs.exe }}
+          key: go-tools-${{ runner.os }}-${{ runner.arch }}-${{ env.GOTOOLCHAIN }}-golangci-${{ env.GOLANGCI_LINT_VERSION }}
+
+      - name: Install backend tools
+        id: install_backend_tools
+        if: matrix.lane == 'regular' && steps.cache_backend_tools.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${GOLANGCI_LINT_VERSION}"
+
+      - name: Lint backend Go packages
+        id: lint
+        if: matrix.lane == 'regular'
+        shell: bash
+        run: |
+          mkdir -p test-results/go
+          golangci-lint version
+          golangci-lint run . ./apps/server/... 2>&1 | tee test-results/go/lint.log
+
+      - name: Run complete Go verification lane
+        id: quality
+        run: node apps/server/scripts/check-go.mjs ${{ matrix.lane }}
+
+      - name: Record quality artifact provenance
+        id: record_quality_artifact_provenance
+        if: always()
+        env:
+          CI_STAGE: quality
+          CI_PLATFORMS: ${{ runner.os == 'Windows' && 'windows/amd64' || 'linux/amd64' }}
+          CI_SOURCE_SHA: ${{ inputs.source_ref || github.sha }}
+          CI_STATUS: ${{ job.status }}
+          CI_CHECKS: ${{ toJSON(steps) }}
+          CI_REPORT_ROOT: test-results/go
+          CI_REQUIRE_FILES: "true"
+        run: node scripts/ci-report.mjs manifest .
+
+      - name: Upload backend diagnostics
+        id: upload_backend_diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-${{ runner.os }}-${{ matrix.lane }}
+          path: test-results/go/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Report quality summary
+        id: report_quality_summary
+        if: always()
+        env:
+          CI_STAGE: quality
+          CI_PLATFORMS: ${{ runner.os == 'Windows' && 'windows/amd64' || 'linux/amd64' }}
+          CI_SOURCE_SHA: ${{ inputs.source_ref || github.sha }}
+          CI_STATUS: ${{ job.status }}
+          CI_CHECKS: ${{ toJSON(steps) }}
+          CI_REPORT_ROOT: test-results/go
+        run: node scripts/ci-report.mjs summary

@@ -197,16 +197,14 @@ test("workflow standardization preserves required check identities and artifact 
     }
     assert.match(text, /ci-report.mjs summary/);
   }
-  assert.match(workflows.backend, /name: Go checks \(\$\{\{ matrix.os \}\}\)/);
-  assert.match(
-    workflows.frontend,
-    /  frontend:\s+runs-on:/,
-    "Preserve the implicit frontend job name",
-  );
+  assert.match(workflows.backend, /name: Go Linux \(\$\{\{ matrix.lane \}\}\)/);
+  assert.match(workflows.backend, /name: Go Windows \(\$\{\{ matrix.lane \}\}\)/);
+  assert.match(workflows.frontend, /  frontend:\s+name: Frontend checks/);
   assert.match(workflows.ci, /name: Release rules/);
   assert.match(workflows.ci, /name: Backend/);
   assert.match(workflows.ci, /name: Frontend/);
-  assert.match(workflows.ci, /name: Version release/);
+  assert.match(workflows.ci, /name: Package/);
+  assert.match(workflows.ci, /name: Release$/m);
   assert.match(
     workflows.ci,
     /name: Verify release contracts\s+id: verify_release_contracts/,

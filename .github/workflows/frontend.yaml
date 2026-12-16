@@ -1,4 +1,4 @@
-name: Reusable Frontend Checks
+name: Frontend
 
 on:
   workflow_call:
@@ -17,6 +17,7 @@ permissions:
 jobs:
   # Stage 2: quality, including the production frontend build and full-stack acceptance.
   frontend:
+    name: Frontend checks
     runs-on: ubuntu-26.04
     timeout-minutes: 90
     defaults:

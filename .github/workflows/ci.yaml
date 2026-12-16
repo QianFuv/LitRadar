@@ -7,12 +7,17 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Retry the current VERSION on main
+        description: Publish or retry the VERSION checked in on main
         required: true
         type: string
 
 permissions:
   contents: read
+
+# PRs supersede their own runs; pushes to main always run to completion.
+concurrency:
+  group: ci-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   # Stage 1: detect-changes. Keep the existing required-check identity.
@@ -54,42 +59,33 @@ jobs:
           CI_CHECKS: ${{ toJSON(steps) }}
         run: node scripts/ci-report.mjs summary
 
-  # Stage 2: quality. Only ordinary runs share cancellation groups.
+  # Stage 2: quality. Backend, Frontend and Package run in parallel.
   backend:
     name: Backend
     needs: release-rules
     if: ${{ !cancelled() }}
-    concurrency:
-      group: backend-${{ needs.release-rules.outputs.release == 'true' && format('release-{0}', github.run_id) || format('quality-{0}-{1}', github.event_name, github.event.pull_request.number || github.ref) }}
-      cancel-in-progress: true
     uses: ./.github/workflows/backend.yaml
 
   frontend:
     name: Frontend
     needs: release-rules
     if: ${{ !cancelled() }}
-    concurrency:
-      group: frontend-${{ needs.release-rules.outputs.release == 'true' && format('release-{0}', github.run_id) || format('quality-{0}-{1}', github.event_name, github.event.pull_request.number || github.ref) }}
-      cancel-in-progress: true
     uses: ./.github/workflows/frontend.yaml
 
-  # Stage 3: build-acceptance. Releases sign and version the same packages they publish.
+  # Package builds and smoke-tests every shipped artifact; releases sign and version these bytes.
   package:
     name: Package
     needs: release-rules
     if: ${{ !cancelled() }}
-    concurrency:
-      group: package-${{ needs.release-rules.outputs.release == 'true' && format('release-{0}', github.run_id) || format('quality-{0}-{1}', github.event_name, github.event.pull_request.number || github.ref) }}
-      cancel-in-progress: true
     uses: ./.github/workflows/package.yaml
     secrets: inherit
     with:
       release: ${{ needs.release-rules.outputs.release == 'true' }}
       version: ${{ needs.release-rules.outputs.version }}
 
-  # Stage 4: publish the packages built by this run.
+  # Stage 3: publish the packages built by this run after every check passed.
   release:
-    name: Version release
+    name: Release
     needs: [release-rules, backend, frontend, package]
     if: needs.release-rules.outputs.release == 'true'
     permissions:
