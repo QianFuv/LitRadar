@@ -190,9 +190,16 @@ func (index *IndexProvider) emitIndexWorkset(ctx context.Context, catalog domain
 		if err != nil {
 			return domain.ProviderBatch{}, err
 		}
+		dois, err := workset.GroupDois(*window.CandidateAnchor)
+		if err != nil {
+			return domain.ProviderBatch{}, err
+		}
+		window.CandidateAnchor = copyAnchor(window.CandidateAnchor)
 		if lower != nil {
-			window.CandidateAnchor = copyAnchor(window.CandidateAnchor)
 			window.CandidateAnchor.FromSyncDate = lower
+		}
+		if len(dois) > 0 {
+			window.CandidateAnchor.Dois = &dois
 		}
 	}
 	batch, err := completeIndexBatch(catalog, window, articles)
@@ -259,12 +266,40 @@ func selectWorksetGroupBounds(workset *CrossrefWorkset, baseAnchor *Anchor, cand
 		if err != nil {
 			return nil, "", err
 		}
+		if base == nil {
+			base, err = relocatedBaseGroup(workset, *baseAnchor)
+			if err != nil {
+				return nil, "", err
+			}
+		}
 	}
 	upper := "9999-12-31"
 	if candidate != nil {
 		upper = candidate.Date
 	}
 	return base, upper, nil
+}
+
+// relocatedBaseGroup finds the issue that now holds a stored boundary DOI, such as an online-first work assigned to a volume.
+// Its lower date is the earlier of that issue and the original dated boundary, so emission still reaches the old boundary.
+func relocatedBaseGroup(workset *CrossrefWorkset, baseAnchor Anchor) (*IssueGroup, error) {
+	if baseAnchor.Dois == nil {
+		return nil, nil
+	}
+	group, err := workset.GroupContainingDois(*baseAnchor.Dois)
+	if err != nil || group == nil {
+		return nil, err
+	}
+	if baseAnchor.Issue.Kind == "date" && baseAnchor.Issue.Date != "" && baseAnchor.Issue.Date < group.Date {
+		original := baseAnchor.Issue.Date
+		if len(original) == 4 {
+			original += "-01-01"
+		} else if len(original) == 7 {
+			original += "-01"
+		}
+		group.Date = min(group.Date, original)
+	}
+	return group, nil
 }
 
 // selectWorksetLowerBound replays unsafe filtered collection or widens an already-unfiltered selection.

@@ -86,6 +86,28 @@ func (workset *CrossrefWorkset) SyncLowerBound(anchor Anchor) (*string, error) {
 	return &date, nil
 }
 
+// GroupDois returns up to three DOIs of the anchor's issue in key order.
+func (workset *CrossrefWorkset) GroupDois(anchor Anchor) ([]string, error) {
+	key, err := anchor.Issue.MarshalJSON()
+	if err != nil {
+		return nil, worksetStorageError(err)
+	}
+	dois, err := worksetQueries.GroupDois(context.Background(), workset.connection, worksetdb.GroupDoisParams{Fingerprint: storage.Text(key)})
+	return dois, worksetStorageError(err)
+}
+
+// GroupContainingDois resolves the current issue of the first stored DOI still present in the collected works.
+func (workset *CrossrefWorkset) GroupContainingDois(dois []string) (*IssueGroup, error) {
+	for _, doi := range dois {
+		row, err := worksetQueries.GroupByWorkKey(context.Background(), workset.connection, worksetdb.GroupByWorkKeyParams{Key: storage.Text("doi:" + doi)})
+		group, err := decodeWorksetGroup(row.Anchor, row.Date, err)
+		if err != nil || group != nil {
+			return group, err
+		}
+	}
+	return nil, nil
+}
+
 // decodeWorksetGroup validates a generated projection before decoding its anchor.
 func decodeWorksetGroup(encoded *storage.Text, date storage.Text, err error) (*IssueGroup, error) {
 	if errors.Is(err, sql.ErrNoRows) {

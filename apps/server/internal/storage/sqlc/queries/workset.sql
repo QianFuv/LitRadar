@@ -93,3 +93,9 @@ SELECT payload FROM works WHERE key=?1;
 -- name: EarliestCreatedFromGroup :one
 SELECT CAST(IFNULL(MIN(CAST(json_extract(w.payload,'$.created.timestamp') AS INTEGER)),-1) AS INTEGER) AS earliest FROM works w
 WHERE w.group_rank IN (SELECT g.rank FROM groups g WHERE g.rank>=(SELECT c.rank FROM groups c WHERE c.fingerprint=?1) ORDER BY g.rank LIMIT 2);
+
+-- name: GroupDois :many
+SELECT CAST(json_extract(payload,'$.DOI') AS TEXT) AS doi FROM works WHERE fingerprint=?1 AND json_type(payload,'$.DOI')='text' ORDER BY key LIMIT 3;
+
+-- name: GroupByWorkKey :one
+SELECT g.anchor,g.date FROM works w JOIN groups g ON g.fingerprint=w.fingerprint WHERE w.key=?1;

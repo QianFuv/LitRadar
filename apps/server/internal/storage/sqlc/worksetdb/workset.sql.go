@@ -191,6 +191,57 @@ func (q *Queries) GroupByFingerprint(ctx context.Context, db DBTX, arg GroupByFi
 	return i, err
 }
 
+const GroupByWorkKey = `-- name: GroupByWorkKey :one
+SELECT g.anchor,g.date FROM works w JOIN groups g ON g.fingerprint=w.fingerprint WHERE w.key=?1
+`
+
+type GroupByWorkKeyParams struct {
+	Key sqlite.Text
+}
+
+type GroupByWorkKeyRow struct {
+	Anchor *sqlite.Text
+	Date   sqlite.Text
+}
+
+func (q *Queries) GroupByWorkKey(ctx context.Context, db DBTX, arg GroupByWorkKeyParams) (GroupByWorkKeyRow, error) {
+	row := db.QueryRowContext(ctx, GroupByWorkKey, arg.Key)
+	var i GroupByWorkKeyRow
+	err := row.Scan(&i.Anchor, &i.Date)
+	return i, err
+}
+
+const GroupDois = `-- name: GroupDois :many
+SELECT CAST(json_extract(payload,'$.DOI') AS TEXT) AS doi FROM works WHERE fingerprint=?1 AND json_type(payload,'$.DOI')='text' ORDER BY key LIMIT 3
+`
+
+type GroupDoisParams struct {
+	Fingerprint sqlite.Text
+}
+
+func (q *Queries) GroupDois(ctx context.Context, db DBTX, arg GroupDoisParams) ([]string, error) {
+	rows, err := db.QueryContext(ctx, GroupDois, arg.Fingerprint)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var doi string
+		if err := rows.Scan(&doi); err != nil {
+			return nil, err
+		}
+		items = append(items, doi)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const HasEmissionKey = `-- name: HasEmissionKey :one
 SELECT EXISTS(SELECT 1 FROM works WHERE key=?1 AND group_rank=?2 AND date=?3)
 `

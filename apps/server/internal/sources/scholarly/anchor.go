@@ -88,7 +88,11 @@ type Anchor struct {
 	Version      uint32           `json:"version"`
 	Issue        IssueFingerprint `json:"issue"`
 	FromSyncDate *string          `json:"from_sync_date,omitempty"`
+	Dois         *[]string        `json:"dois,omitempty"`
 }
+
+// maximumAnchorDois bounds the boundary-issue DOIs kept to relocate an issue whose identity changed upstream.
+const maximumAnchorDois = 3
 
 // MarshalJSON retains the original field order needed by durable checkpoint comparisons.
 func (anchor Anchor) MarshalJSON() ([]byte, error) {
@@ -109,7 +113,7 @@ func (anchor *Anchor) UnmarshalJSON(body []byte) error {
 
 // IsValid checks normalized identity without imposing a new consistency relation on the sync date.
 func (anchor Anchor) IsValid() bool {
-	if anchor.Version != 1 || anchor.FromSyncDate != nil && !validSortDate(*anchor.FromSyncDate) {
+	if anchor.Version != 1 || anchor.FromSyncDate != nil && !validSortDate(*anchor.FromSyncDate) || !validAnchorDois(anchor.Dois) {
 		return false
 	}
 	issue := anchor.Issue
@@ -126,6 +130,25 @@ func (anchor Anchor) IsValid() bool {
 	}
 }
 
+// validAnchorDois admits at most three distinct normalized DOIs.
+func validAnchorDois(dois *[]string) bool {
+	if dois == nil {
+		return true
+	}
+	if len(*dois) > maximumAnchorDois {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, value := range *dois {
+		normalized := domain.NormalizeDoi(value)
+		if normalized == nil || *normalized != value || seen[value] {
+			return false
+		}
+		seen[value] = true
+	}
+	return true
+}
+
 // validTitleIssue retains optional-year and exact normalized nonempty title admission.
 func validTitleIssue(issue IssueFingerprint) bool {
 	return (issue.PublicationYear == nil || validYear(*issue.PublicationYear)) && issue.Title != "" && domain.NormalizeBibliographicText(issue.Title) == issue.Title
@@ -137,6 +160,9 @@ func validSortDate(value string) bool {
 }
 func (anchor Anchor) clone() Anchor {
 	anchor.FromSyncDate = clonePointer(anchor.FromSyncDate)
+	if anchor.Dois != nil {
+		anchor.Dois = new(append([]string{}, *anchor.Dois...))
+	}
 	anchor.Issue.PublicationYear = clonePointer(anchor.Issue.PublicationYear)
 	anchor.Issue.Volume = clonePointer(anchor.Issue.Volume)
 	anchor.Issue.Issue = clonePointer(anchor.Issue.Issue)

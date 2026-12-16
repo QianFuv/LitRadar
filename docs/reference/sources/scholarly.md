@@ -129,7 +129,7 @@ OpenAlex `/sources` 以 ISSN 精确查询优先，题名 search 只作为 fallba
 
 ## Issue anchor、fallback 与能力边界
 
-Scholarly anchor v1 使用 Provider 私有 JSON，保存规范 issue fingerprint 和可用的 `from_sync_date`。Crossref 成功完成时，`from_sync_date` 取新 anchor 所在期次及其前一期全部记录中最早的 Crossref `created` UTC 日期：这两期记录之后的任何更新都不早于创建时间，下一次增量因此能看到完整的边界期次和上一期，又不必重扫整年的更新。OpenAlex 路径的 anchor 仍取出版年份的 1 月 1 日。fingerprint 与内容 issue identity 的优先级一致：
+Scholarly anchor v1 使用 Provider 私有 JSON，保存规范 issue fingerprint 和可用的 `from_sync_date`。Crossref 成功完成时，`from_sync_date` 取新 anchor 所在期次及其前一期全部记录中最早的 Crossref `created` UTC 日期：这两期记录之后的任何更新都不早于创建时间，下一次增量因此能看到完整的边界期次和上一期，又不必重扫整年的更新。OpenAlex 路径的 anchor 仍取出版年份的 1 月 1 日。Crossref anchor 还可选保存该期次按记录 key 排序的前 3 个规范 DOI（`dois`）：下次按 fingerprint 找不到边界期次时（典型情况是只有在线日期的边界文章后来分入正式卷期），在工作集中按这些 DOI 找到它们现在所在的期次，以该期次与原日期边界中较早的日期作为输出下界，不再无过滤重放整刊历史；DOI 也找不到时仍按原规则重放。0.6.3 及更早版本不能解析带 `dois` 的 anchor；回退到这些版本时，需要同时恢复首次用新版本运行前备份的 `data/index-control/<catalog>.sqlite`。fingerprint 与内容 issue identity 的优先级一致：
 
 1. publication year + 规范化 volume/issue（至少一个存在）；
 2. 规范日期；
