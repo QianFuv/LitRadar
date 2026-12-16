@@ -14,7 +14,7 @@ import (
 	whatwg "github.com/nlnwa/whatwg-url/url"
 )
 
-func (live *LiveTransport) buildRequest(ctx context.Context, deadline time.Time, method, url string, query []QueryPair, body any, key *string) (*http.Request, context.CancelFunc, error) {
+func (live *LiveTransport) buildRequest(ctx context.Context, deadline time.Time, timeoutSeconds uint64, method, url string, query []QueryPair, body any, key *string) (*http.Request, context.CancelFunc, error) {
 	remaining, hasTime := transport.Remaining(deadline)
 	if !hasTime || ctx.Err() != nil {
 		return nil, func() {}, context.DeadlineExceeded
@@ -35,7 +35,7 @@ func (live *LiveTransport) buildRequest(ctx context.Context, deadline time.Time,
 	if err := validateSourceHeaderKey(key); err != nil {
 		return nil, func() {}, err
 	}
-	attemptCtx, cancel := context.WithTimeout(ctx, min(seconds(max(live.config.TimeoutSeconds, 1)).timer(), remaining))
+	attemptCtx, cancel := context.WithTimeout(ctx, min(seconds(max(timeoutSeconds, 1)).timer(), remaining))
 	request, err := http.NewRequestWithContext(attemptCtx, method, address, bytes.NewReader(encoded))
 	if err != nil {
 		cancel()
@@ -182,7 +182,7 @@ func (live *LiveTransport) openAlexAttempt(ctx context.Context, lease *openAlexL
 		result.execution.err = sourceDeadlineError(OpenAlex)
 		return result
 	}
-	request, cancel, err := live.buildRequest(ctx, deadline, "GET", url, query, nil, nil)
+	request, cancel, err := live.buildRequest(ctx, deadline, live.config.TimeoutSeconds, "GET", url, query, nil, nil)
 	if err != nil {
 		lease.finish(rateHeaders{}, healthTerminal, scheduleTime{}, isSearch)
 		result.execution.err = &Error{Kind: "Request", Service: OpenAlex, Endpoint: endpoint, Message: "request build failed"}
@@ -256,7 +256,7 @@ func (live *LiveTransport) semanticAttempt(ctx context.Context, reserved reserva
 		return result
 	}
 	key := live.config.SemanticScholarAPIKeys[slot]
-	request, cancel, err := live.buildRequest(ctx, deadline, "POST", url, query, body, &key)
+	request, cancel, err := live.buildRequest(ctx, deadline, live.config.TimeoutSeconds, "POST", url, query, body, &key)
 	if err != nil {
 		live.semantic.finish(reserved, unixScheduleTime(), healthTerminal, scheduleTime{})
 		result.execution.err = &Error{Kind: "Request", Service: SemanticScholar, Endpoint: endpoint, Message: "request build failed"}

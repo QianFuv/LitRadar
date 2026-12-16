@@ -169,7 +169,7 @@ Scholarly 在线 adapter 不请求或读取索引时保存的 URL：
 
 ## 重试、日志与秘密
 
-Crossref 的 HTTP 状态重试最多尝试 3 次，适用的无响应传输失败最多尝试 3–6 次：按 `--timeout` 选择总包络不超过 180 秒的最大次数，默认 20 秒时为 6 次。可重试状态采用 `Retry-After`（整数秒或 HTTP 日期）与本地退避的较大值。每个逻辑 Crossref、OpenAlex 或 Semantic Scholar 请求都有 180 秒单调时钟上限，覆盖接纳、相位或冷却等待、HTTP 尝试和退避；调用方更早的截止时间优先。无法容纳服务端等待时间时立即返回可恢复失败，不提前重试。OpenAlex 和 Semantic Scholar 最多尝试 `key_count + 2` 次，每次重试或故障切换都必须取得新的未来相位；认证失败只禁用所选密钥。
+Crossref 单次尝试的超时取 `--timeout` 与 60 秒的较大值：Crossref 列表查询常有 20–30 秒的长尾，客户端提前放弃的请求仍在服务端占用并发名额，会让随后的请求直接收到 429。429 和 5xx 最多尝试 6 次，本地退避为带抖动的指数退避（第 n 次失败后等待 2ⁿ 秒的一半到全额，上限 32 秒）；适用的无响应传输失败最多尝试 3–6 次：按生效超时选择总包络不超过 180 秒的最大次数，60 秒时为 3 次。可重试状态采用 `Retry-After`（整数秒或 HTTP 日期）与本地退避的较大值。每个逻辑 Crossref、OpenAlex 或 Semantic Scholar 请求都有 180 秒单调时钟上限，覆盖接纳、相位或冷却等待、HTTP 尝试和退避；调用方更早的截止时间优先。无法容纳服务端等待时间时立即返回可恢复失败，不提前重试。OpenAlex 和 Semantic Scholar 最多尝试 `key_count + 2` 次，每次重试或故障切换都必须取得新的未来相位；认证失败只禁用所选密钥。
 
 Crossref 在逻辑请求之间保留已观察到的服务端冷却，即使本次重试被截止时间拒绝也不丢失。HTTP 日期接受首选 IMF 格式及 [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html#name-date-time-formats) 要求的两种旧格式。
 

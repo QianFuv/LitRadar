@@ -4,11 +4,30 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"time"
 
 	"github.com/QianFuv/LitRadar/apps/server/internal/transport"
 )
+
+const (
+	// crossrefMinimumTimeoutSeconds keeps slow Crossref list responses from being abandoned while they still hold a concurrency slot.
+	crossrefMinimumTimeoutSeconds = 60
+	// crossrefRetryableStatusAttempts bounds 429 and 5xx attempts; the logical request budget still caps total waiting.
+	crossrefRetryableStatusAttempts = 6
+)
+
+// crossrefTimeoutSeconds raises the configured per-attempt timeout to the Crossref minimum.
+func (live *LiveTransport) crossrefTimeoutSeconds() uint64 {
+	return max(live.config.TimeoutSeconds, crossrefMinimumTimeoutSeconds)
+}
+
+// crossrefRetryDelay returns a jittered exponential backoff of 2^attempt seconds, never shorter than half of it.
+func crossrefRetryDelay(number int) scheduleTime {
+	ceiling := uint64(2000) << uint(min(max(number, 1), 5)-1)
+	return milliseconds(ceiling/2 + rand.Uint64N(ceiling/2+1))
+}
 
 func crossrefAttemptLimit(timeout uint64) int {
 	selected := 3
@@ -27,7 +46,8 @@ func crossrefAttemptLimit(timeout uint64) int {
 func (live *LiveTransport) executeCrossref(ctx context.Context, url string, query []QueryPair) (any, error) {
 	const endpoint = "journal_works"
 	deadline := live.logicalDeadline(ctx)
-	maximum := crossrefAttemptLimit(live.config.TimeoutSeconds)
+	transportMaximum := crossrefAttemptLimit(live.crossrefTimeoutSeconds())
+	maximum := max(transportMaximum, crossrefRetryableStatusAttempts)
 	for number := 1; number <= maximum; number++ {
 		if !live.crossref.wait(ctx, deadline) {
 			return nil, sourceDeadlineError(Crossref)
@@ -35,7 +55,7 @@ func (live *LiveTransport) executeCrossref(ctx context.Context, url string, quer
 		if _, hasTime := transport.Remaining(deadline); !hasTime || ctx.Err() != nil {
 			return nil, sourceDeadlineError(Crossref)
 		}
-		payload, shouldRetry, err := live.crossrefAttempt(ctx, deadline, url, query, number, maximum)
+		payload, shouldRetry, err := live.crossrefAttempt(ctx, deadline, url, query, number, transportMaximum)
 		if !shouldRetry {
 			return payload, err
 		}
@@ -56,7 +76,7 @@ func (live *LiveTransport) recordCrossref(ctx context.Context, record executionA
 // crossrefAttempt owns request cancellation and publishes header cooldown before reading one response body.
 func (live *LiveTransport) crossrefAttempt(ctx context.Context, deadline time.Time, url string, query []QueryPair, number, maximum int) (any, bool, error) {
 	const endpoint = "journal_works"
-	request, cancel, err := live.buildRequest(ctx, deadline, "GET", url, query, nil, nil)
+	request, cancel, err := live.buildRequest(ctx, deadline, live.crossrefTimeoutSeconds(), "GET", url, query, nil, nil)
 	if err != nil {
 		return nil, false, &Error{Kind: "Request", Service: Crossref, Endpoint: endpoint, Message: "request build failed"}
 	}
@@ -107,7 +127,7 @@ func (live *LiveTransport) observeCrossrefResponseHeaders(status uint16, headers
 	if isRetryable && retry != nil {
 		live.crossref.deferFor(*retry)
 	}
-	delay := seconds(uint64(number))
+	delay := crossrefRetryDelay(number)
 	if retry != nil {
 		delay = later(delay, *retry)
 	}
@@ -141,10 +161,10 @@ func (live *LiveTransport) normalizeCrossrefResponse(ctx context.Context, addres
 	return payload, isTooLarge, nil
 }
 
-// crossrefHTTPFailure retains the three-attempt HTTP ceiling and terminal cooldown publication.
+// crossrefHTTPFailure bounds retryable statuses by their own attempt ceiling and publishes terminal cooldown.
 func (live *LiveTransport) crossrefHTTPFailure(ctx context.Context, deadline time.Time, address string, number int, status uint16, started time.Time, payload any, isRetryable, isTooLarge bool, delay scheduleTime) (any, bool, error) {
 	const endpoint = "journal_works"
-	shouldRetry := isRetryable && number < 3 && !isTooLarge && transport.CanWait(delay.timer(), deadline)
+	shouldRetry := isRetryable && number < crossrefRetryableStatusAttempts && !isTooLarge && transport.CanWait(delay.timer(), deadline)
 	record := newAttempt(Crossref, endpoint, "GET", address, number, 0, &status, false, shouldRetry, "http_status", started)
 	record.attempt.Error = optionalString(field(payload, "error"))
 	live.recordCrossref(ctx, record)

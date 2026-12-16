@@ -572,3 +572,32 @@ func TestLivePlanRestrictionFallsBackWithoutRotatingOrDisablingKeys(t *testing.T
 		})
 	}
 }
+
+// TestCrossrefRetryDelayIsJitteredExponential keeps 429 backoff between half and all of 2^attempt seconds.
+func TestCrossrefRetryDelayIsJitteredExponential(t *testing.T) {
+	for number, ceiling := range map[int]uint64{1: 2000, 2: 4000, 3: 8000, 5: 32000, 9: 32000} {
+		seen := map[uint64]bool{}
+		for range 200 {
+			delay := crossrefRetryDelay(number).millis().Uint64()
+			if delay < ceiling/2 || delay > ceiling {
+				t.Fatalf("attempt %d delay %v outside [%d,%d]", number, delay, ceiling/2, ceiling)
+			}
+			seen[delay] = true
+		}
+		if len(seen) < 2 {
+			t.Fatalf("attempt %d delay has no jitter", number)
+		}
+	}
+}
+
+// TestCrossrefTimeoutHasMinimum avoids abandoning slow Crossref responses that still hold a concurrency slot.
+func TestCrossrefTimeoutHasMinimum(t *testing.T) {
+	live := &LiveTransport{config: LiveConfig{TimeoutSeconds: 20}}
+	if live.crossrefTimeoutSeconds() != 60 || crossrefAttemptLimit(live.crossrefTimeoutSeconds()) != 3 {
+		t.Fatal(live.crossrefTimeoutSeconds(), crossrefAttemptLimit(live.crossrefTimeoutSeconds()))
+	}
+	live.config.TimeoutSeconds = 90
+	if live.crossrefTimeoutSeconds() != 90 {
+		t.Fatal(live.crossrefTimeoutSeconds())
+	}
+}
