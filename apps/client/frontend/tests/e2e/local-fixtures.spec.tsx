@@ -27,6 +27,8 @@ const SHOULD_CAPTURE_UI = process.env.LITRADAR_CAPTURE_UI === '1';
 
 /**
  * Save a UI review screenshot under output/ui only when LITRADAR_CAPTURE_UI=1.
+ * A skipped `animations: 'disabled'` capture still fast-forwards finite animations to their end,
+ * as Playwright's screenshot does, so the assertions that follow see the same settled styles.
  *
  * @param page - Page to capture.
  * @param options - Playwright screenshot options with the output/ui path.
@@ -37,6 +39,14 @@ async function captureUi(
 ): Promise<void> {
   if (SHOULD_CAPTURE_UI) {
     await page.screenshot(options);
+  } else if (options.animations === 'disabled') {
+    await page.evaluate(() => {
+      for (const animation of document.getAnimations()) {
+        if (animation.effect?.getComputedTiming().endTime !== Infinity) {
+          animation.finish();
+        }
+      }
+    });
   }
 }
 
