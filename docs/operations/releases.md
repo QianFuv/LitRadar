@@ -11,13 +11,13 @@
 1. 修改 `VERSION`，例如从 `0.6.0` 改为 `0.6.1`。
 2. 运行 `pnpm generate:api` 重新生成前端 API 产物。已提交的 `apps/client/frontend/lib/generated/openapi.json` 在 `info.version` 中记录版本；它与生成结果不一致时，前端质量检查失败。
 3. 把两处修改与要发布的内容一起提交，并推送到 `main`。
-4. CI 比较整个推送前后的版本，运行后端、前端和客户端质量检查，只有版本递增时才构建发布产物。
+4. CI 比较整个推送前后的版本，运行后端、前端检查并构建全部发行包；只有版本递增时才以该版本构建、对 Android 做 release 签名并发布。
 
-普通推送只运行质量检查，不构建发布镜像或归档；测试套件仍可能为验证而编译二进制和前端。版本降级或格式错误会使 CI 失败。单独推送的 tag 不会触发发布，也不需要手动创建 tag 或 Release。
+普通推送同样构建并冒烟测试全部发行包（质量模式），但不发布，也不保存镜像 tar。版本降级或格式错误会使 CI 失败。单独推送的 tag 不会触发发布，也不需要手动创建 tag 或 Release。
 
 ## 发布产物
 
-后端、前端和客户端质量检查通过后，发布 job 从同一源码提交构建服务端和客户端。发布要求全部必需 job 成功，并校验传输的 checksum、源码 SHA、服务端冒烟证据和客户端镜像身份。公开资产：
+Package 在同一运行中从同一源码提交构建并冒烟测试服务端和客户端。Backend、Frontend 和 Package 全部成功后，Release 只发布这些已测试的字节，从不重新构建；它校验传输的 checksum、源码 SHA、服务端冒烟证据和客户端镜像身份。公开资产：
 
 - `litradar-server_<version>_linux_amd64.tar.gz`
 - `litradar-server_<version>_windows_amd64.zip`
@@ -32,16 +32,15 @@ Release notes 列出从发布提交可达的、更早的最高已发布稳定版
 
 ## 工作流
 
-- `CI` 在 `main` 推送和 pull request 上运行。它检查发布规则、Linux/Windows Go 代码、前端和全部客户端目标，并在 `VERSION` 递增时调用 `Release`。
-- `CI` 也接受在 `main` 上手动重试当前版本。它运行同样的检查和完整发布流程，没有单独的补发或 promotion 入口。
-- `Release` 和可复用检查工作流只供内部调用。
-- `Test Diagnostics` 每周或手动运行，只产出参考性的覆盖率产物。
+- `CI` 在 `main` 推送和 pull request 上运行：`Release rules` 之后并行运行 `Backend`（Linux/Windows Go 代码）、`Frontend` 和 `Package`（全部服务端与客户端发行包），并在 `VERSION` 递增时调用 `Release`。
+- `CI` 也接受在 `main` 上手动发布或重试当前版本。它运行同样的检查、打包和完整发布流程，没有单独的补发或 promotion 入口。
+- `Release` 依次运行 `Validate version and source`、`Publish release`、`Update latest pointers` 和 `Confirm complete release`；`Backend`、`Frontend`、`Package` 和 `Release` 都只供 `CI` 调用。
 
 工作流阶段、质量 job 和缓存见 [CI 执行](https://github.com/QianFuv/LitRadar/blob/main/docs/operations/ci.md)。
 
 ## 客户端打包
 
-服务端打包与 UI 构建无关。客户端发布 job 安装固定的 Task v3.54.0 和与根 `go.mod` 一致的 Wails CLI，用根 pnpm lockfile 安装前端依赖，并在 `apps/client` 中调用以下固定入口：
+服务端打包与 UI 构建无关。Package 的客户端 job 安装并缓存固定的 Task v3.54.0 和与根 `go.mod` 一致的 Wails CLI，用根 pnpm lockfile 安装前端依赖，并在 `apps/client` 中调用以下固定入口：
 
 | 目标    | 命令                   | Task 输出                                                                       |
 | ------- | ---------------------- | ------------------------------------------------------------------------------- |
@@ -49,9 +48,9 @@ Release notes 列出从发布提交可达的、更早的最高已发布稳定版
 | Windows | `task package:windows` | `bin/litradar-client_<version>_windows_amd64.zip`                               |
 | Android | `task package:android` | `bin/litradar-client_<version>_android_arm64.apk`                               |
 
-Windows 在 Windows x64 runner 上构建，便携版可执行文件未签名。Android 使用 Ubuntu runner、Java 21，并通过 sdkmanager 安装 Android 36/build-tools 36.0.0 和 NDK r28c（`28.2.13676358`）。质量 job 覆盖全部三个 Task 目标；Web host 检查只属于客户端工作流。Android 质量构建可以使用开发签名。
+Windows 在 Windows x64 runner 上构建，便携版可执行文件未签名。Android 使用 Ubuntu runner、Java 21，并通过 sdkmanager 安装 Android 36/build-tools 36.0.0 和 NDK r28c（`28.2.13676358`）。每次运行都覆盖全部三个 Task 目标；Web host 检查只属于 Package 的客户端 job。Android 质量构建可以使用开发签名。
 
-客户端清单绑定精确源码、平台和文件 hash（包括镜像 tar）。发布 job 先校验清单再加载已接受的镜像；加载的镜像必须与冒烟测试的镜像 ID、版本和 revision 一致。缺失或被修改的必需客户端产物会使发布失败。
+客户端清单绑定精确源码、平台和文件 hash（包括镜像 tar）。`Publish release` 先校验清单再加载已接受的镜像；加载的镜像必须与冒烟测试的镜像 ID、版本和 revision 一致。缺失或被修改的必需客户端产物会使发布失败。
 
 ### Android release 签名
 

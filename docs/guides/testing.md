@@ -19,7 +19,7 @@
 - Go 规则与适配器测试放在所属包旁的 `*_test.go`；真实 `litradar` 进程边界放在 `apps/server/main_test.go`。
 - REST 路由场景放在 `apps/server/internal/api/`；MCP 协议和工具测试放在 `apps/server/internal/mcp/` 与 `apps/server/internal/platform/mcpcompat/`。
 - 普通前端行为放在 `apps/client/frontend/tests/*.test.tsx`。只有 jsdom 无法忠实提供的浏览器 API 或事件链，才进入 `browser-components/`。
-- fixture Playwright 放在 `local-fixtures.spec.tsx`；真实后端 Playwright 只放在 `e2e/full-stack/`，且禁止 `page.route`、`context.route`、`route.fulfill`、`route.abort` 等拦截。
+- fixture Playwright 放在 `local-fixtures.spec.tsx`，界面审阅截图只在设置 `LITRADAR_CAPTURE_UI=1` 时写入 `output/ui/`；真实后端 Playwright 只放在 `e2e/full-stack/`，且禁止 `page.route`、`context.route`、`route.fulfill`、`route.abort` 等拦截。
 - 跨栈稳定 JSON 放在 `tests/data/scenarios/api/`；运行时生成物、随机凭据和数据库快照不得签入该目录。
 - 不为视觉整齐批量移动测试。审阅现有用例时使用以下处置：
   - **保留**：在正确层证明唯一可观察行为。
@@ -107,7 +107,7 @@ node apps/server/scripts/check-go.mjs
 | `node tests/test.mjs e2e-smoke`         | 构建静态前端和 Go 应用/fixture，运行真实后端 Chromium 旅程                                                                                        |
 | `node tests/test.mjs all`               | Go 格式、module verify、vet，前端 lint/format/typecheck（`vp check` 的三个步骤），integration、jsdom、Browser Mode、fixture 与 full-stack         |
 | `node tests/test.mjs diagnostics`       | Go 与前端分别生成无阈值覆盖率报告                                                                                                                 |
-| `node apps/server/scripts/check-go.mjs` | Windows/Linux 后端发布检查：工具链、race 所需 C 编译器、格式、模块/补丁完整性、vet、无缓存 regular/race，以及 SDK 自身模块和根模块的 regular/race |
+| `node apps/server/scripts/check-go.mjs` | Windows/Linux 后端发布检查：工具链、race 所需 C 编译器、格式、模块/补丁完整性、vet、无缓存 regular/race，以及经根模块测试的补丁版 go-sdk regular/race |
 
 `all` 不包含 race 或替换依赖包测试；后两者由 `check-go.mjs` 提供。`--ci` 设置 CI 环境与前端 JUnit 路径，不生成 Go JUnit。安装浏览器依赖使用 `pnpm --dir apps/client/frontend exec playwright install --with-deps chromium`。`all` 也不包含 golangci-lint、sqlc 生成检查和 Knip，它们由 CI 单独执行，本地命令见[开发指南](development.md#后端开发工具)与[前端包说明](../../apps/client/frontend/README.md#质量检查)。
 
@@ -132,7 +132,7 @@ docker compose \
 
 ## 发布检查
 
-发布工作流在后端、前端和客户端检查通过后，对将要推送的 `linux/amd64` 镜像运行容器冒烟测试，并冒烟服务端 Linux/Windows 压缩包与客户端包。阶段、产物和失败重试见 [CI 执行与耗时](../operations/ci.md)与[版本发布](../operations/releases.md)。
+`Package` 每次运行都对将要推送的 `linux/amd64` 镜像运行容器冒烟测试，并冒烟服务端 Linux/Windows 压缩包与客户端包；`Release` 只发布这些已测试的字节，并对两个镜像运行三服务网关冒烟测试。阶段、产物和失败重试见 [CI 执行与耗时](../operations/ci.md)与[版本发布](../operations/releases.md)。
 
 ## 报告与失败诊断
 
@@ -148,10 +148,11 @@ docker compose \
 | fixture Playwright HTML                            | `apps/client/frontend/playwright-report/fixtures/`                                                                                                                            |
 | full-stack Playwright JUnit/trace/screenshot/video | `apps/client/frontend/test-results/playwright-full-stack/`                                                                                                                    |
 | full-stack Playwright HTML                         | `apps/client/frontend/playwright-report/full-stack/`                                                                                                                          |
-| Go 覆盖率                                          | `target/go-coverage/coverage.out`、`target/go-coverage/index.html`                                                                                                            |
-| 前端覆盖率                                         | `apps/client/frontend/coverage/`、`apps/client/frontend/coverage/lcov.info`                                                                                                   |
+| Go 覆盖率（仅本地 `diagnostics`）                  | `target/go-coverage/coverage.out`、`target/go-coverage/index.html`                                                                                                            |
+| 前端覆盖率（仅本地 `diagnostics`）                 | `apps/client/frontend/coverage/`、`apps/client/frontend/coverage/lcov.info`                                                                                                   |
+| fixture 界面截图（仅 `LITRADAR_CAPTURE_UI=1`）     | `output/ui/`                                                                                                                                                                  |
 | 容器冒烟                                           | `test-results/container-smoke/summary.json` 和失败时的 `failure.log`                                                                                                          |
-| 发布                                               | workflow artifact `linux-release`、`windows-release`、`client-<target>-release`、`release-publication`，失败诊断为 `linux-release-diagnostics`、`windows-release-diagnostics` |
+| 打包与发布                                         | workflow artifact `package-server-linux`、`package-server-windows`、`package-client-<target>`、`release-publication`，失败诊断为 `server-linux-diagnostics`、`server-windows-diagnostics` |
 
 CI 的 artifact upload 使用 `if: always()`。失败时先看 workflow summary 的层级状态和时长，再看 JUnit 的失败 owner；浏览器问题打开对应 HTML，并使用失败截图、第一次重试的 trace/video。容器问题先看安全清理摘要，再看已脱敏的尾部日志。报告目录均为生成物，不应提交。
 
@@ -162,13 +163,13 @@ Go scheduler 的共享 deadline、命令顺序和取消测试使用 `testing/syn
 - Go 本地和 CI 不自动重试，`-count=1` 禁用结果缓存；`check-go.mjs` 的全模块常规与 race 测试每条上限 25 分钟，其他命令 15 分钟，失败即停止。
 - Playwright 本地零重试；CI 最多一次重试，只用于取得 trace/video。`failOnFlakyTests` 已启用，因此 retry-pass 仍使 CI 失败，不能作为稳定完成证据。
 - Vitest 和统一脚本不自动重试。不要通过重复运行直到通过来关闭缺陷。
-- frontend 和 test-diagnostics workflow summary 记录各层状态与时长，backend 结果见 `backend-<os>-<regular|race>` artifact 中的 `test-results/go/`；Go JSON 日志记录测试时长。Linux 与 Windows 的 regular、race lane 各是独立 CI job，各自运行完整测试和原生输入验证。详见 [CI 执行与耗时](../operations/ci.md)。
+- frontend workflow summary 记录各层状态与时长，backend 结果见 `backend-<Linux|Windows>-<regular|race>` artifact 中的 `test-results/go/`；Go JSON 日志记录测试时长。Linux 与 Windows 的 regular、race lane 各是独立 CI job，各自运行完整测试和原生输入验证；100,001 行的 Crossref workset 规模测试只在 Linux regular lane 运行。详见 [CI 执行与耗时](../operations/ci.md)。
 
 ## 覆盖率策略
 
 覆盖率是独立、信息性的诊断，不是完成标准：
 
-- `.github/workflows/test-diagnostics.yaml` 每周一 02:00 UTC（`0 2 * * 1`）或手动运行；不由 pull request 触发。
+- 只在本地按需运行 `node tests/test.mjs diagnostics`；CI 不生成覆盖率。
 - Go 与前端报告分开保留，不合并百分比，也不比较两种语言。
 - 不设置总量、changed-line 或目录阈值；百分比变化不单独使任务通过或失败。
 - 使用报告定位无所有者的高风险行为，再以功能、权限、失败和装配断言补测试。
