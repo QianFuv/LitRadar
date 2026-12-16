@@ -257,7 +257,7 @@ func sourceMatchesIssn(value any, target string) bool {
 }
 func isPlanRestriction(err error) bool {
 	var failure *Error
-	if !errors.As(err, &failure) || failure.Kind != "HttpStatus" || failure.Service != OpenAlex || failure.Endpoint != "source_works" || failure.StatusCode != 429 {
+	if !errors.As(err, &failure) || failure.Kind != "HttpStatus" || failure.Service != OpenAlex || failure.Endpoint != "source_works" || (failure.StatusCode != 403 && failure.StatusCode != 429) {
 		return false
 	}
 	message, _ := field(failure.Body, "message").(string)

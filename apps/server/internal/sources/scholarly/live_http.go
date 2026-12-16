@@ -378,14 +378,19 @@ func openAlexBodyFailure(lease *openAlexLease, headers rateHeaders, delay schedu
 }
 
 // openAlexHTTPFailure maps upstream health to the reserved key and returns a redacted terminal body.
+// A plan restriction is terminal so the caller can fall back without rotating or disabling keys.
 func openAlexHTTPFailure(lease *openAlexLease, headers rateHeaders, delay scheduleTime, isSearch bool, endpoint, address string, query []QueryPair, number, maximum int, status uint16, started time.Time, payload any) attemptResult {
 	result := attemptResult{}
 	slot := lease.slot.Slot
+	failure := &Error{Kind: "HttpStatus", Service: OpenAlex, Endpoint: endpoint, StatusCode: status, Body: safeOpenAlexBody(endpoint, payload, query)}
 	outcome := openAlexHealth(status, payload)
+	if isPlanRestriction(failure) {
+		outcome = healthTerminal
+	}
 	result.shouldRetry = outcome != healthTerminal && number < maximum
 	lease.finish(headers, outcome, delay, isSearch)
 	result.execution.attempts = []executionAttempt{newAttempt(OpenAlex, endpoint, "GET", address, number, slot, &status, false, result.shouldRetry, "http_status", started)}
-	result.execution.err = &Error{Kind: "HttpStatus", Service: OpenAlex, Endpoint: endpoint, StatusCode: status, Body: safeOpenAlexBody(endpoint, payload, query)}
+	result.execution.err = failure
 	return result
 }
 

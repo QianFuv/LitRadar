@@ -520,3 +520,55 @@ func waitForOneOpenAlexReservation(live *LiveTransport) {
 		time.Sleep(time.Millisecond)
 	}
 }
+
+// TestFixturePlanRestrictionFallsBackForEachStatus keeps the unfiltered fallback for both statuses OpenAlex has used.
+func TestFixturePlanRestrictionFallsBackForEachStatus(t *testing.T) {
+	for _, status := range []uint16{403, 429} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			fixture := NewFixtureTransport(FixtureData{OpenAlexSourceWorkPages: [][]any{{map[string]any{"id": "W1"}}}, IsOpenAlexSourceWorksPlanRestricted: true, OpenAlexSourceWorksPlanRestrictedStatus: &status})
+			date := "2021-01-01"
+			page, err := NewClient(fixture, true).FetchOpenAlexWorksBySourcePage(context.Background(), "S1", &date, nil)
+			if err != nil || !page.DidFallbackToUnfiltered || len(page.Items) != 1 {
+				t.Fatalf("%#v %v", page, err)
+			}
+		})
+	}
+}
+
+// TestLivePlanRestrictionFallsBackWithoutRotatingOrDisablingKeys sends one filtered request, then the unfiltered fallback.
+func TestLivePlanRestrictionFallsBackWithoutRotatingOrDisablingKeys(t *testing.T) {
+	for _, status := range []int{403, 429} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			var restrictedCount, unfilteredCount atomic.Int32
+			live, _ := loopbackLive(t, func(response http.ResponseWriter, request *http.Request) {
+				response.Header().Set("Content-Type", "application/json")
+				if strings.Contains(request.URL.Query().Get("filter"), "from_created_date") {
+					restrictedCount.Add(1)
+					response.WriteHeader(status)
+					if _, err := io.WriteString(response, `{"error":"Plan upgrade required","message":"The \"from_created_date:2021-01-01\" filter is part of daily sync, which comes with the Member+ and Partner plans."}`); err != nil {
+						t.Errorf("io.WriteString: %v", err)
+					}
+					return
+				}
+				unfilteredCount.Add(1)
+				response.Header().Set("x-ratelimit-remaining", "1000")
+				if _, err := io.WriteString(response, `{"results":[{"id":"W1"}],"meta":{"next_cursor":null}}`); err != nil {
+					t.Errorf("io.WriteString: %v", err)
+				}
+			}, 3, 1)
+			date := "2021-01-01"
+			page, err := NewClient(live, true).FetchOpenAlexWorksBySourcePage(context.Background(), "S1", &date, nil)
+			if err != nil || !page.DidFallbackToUnfiltered || len(page.Items) != 1 {
+				t.Fatalf("%#v %v", page, err)
+			}
+			if restrictedCount.Load() != 1 || unfilteredCount.Load() != 1 {
+				t.Fatalf("restricted=%d unfiltered=%d", restrictedCount.Load(), unfilteredCount.Load())
+			}
+			for index, slot := range live.openAlex.state.Slots {
+				if slot.IsDisabled {
+					t.Fatalf("plan restriction disabled key slot %d", index)
+				}
+			}
+		})
+	}
+}

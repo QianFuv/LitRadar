@@ -23,6 +23,7 @@ type FixtureData struct {
 	OpenAlexSourceWorkPages                    [][]any        `json:"openalex_source_work_pages"`
 	IsOpenAlexSourceWorksPlanRestricted        bool           `json:"openalex_source_works_plan_restricted"`
 	OpenAlexSourceWorksPlanRestrictedAfterPage *uint64        `json:"openalex_source_works_plan_restricted_after_page"`
+	OpenAlexSourceWorksPlanRestrictedStatus    *uint16        `json:"openalex_source_works_plan_restricted_status"`
 	OpenAlexSourceWorksStatus                  *uint16        `json:"openalex_source_works_status"`
 	OpenAlexByDoi                              map[string]any `json:"openalex_by_doi"`
 	SemanticScholarStatus                      *uint16        `json:"semantic_scholar_status"`
@@ -64,6 +65,7 @@ func NewFixtureTransport(data FixtureData) *FixtureTransport {
 	data.SemanticScholarStatus = clonePointer(data.SemanticScholarStatus)
 	data.SemanticScholarError = clonePointer(data.SemanticScholarError)
 	data.OpenAlexSourceWorksPlanRestrictedAfterPage = clonePointer(data.OpenAlexSourceWorksPlanRestrictedAfterPage)
+	data.OpenAlexSourceWorksPlanRestrictedStatus = clonePointer(data.OpenAlexSourceWorksPlanRestrictedStatus)
 	return &FixtureTransport{data: data, attempts: []Attempt{}, captures: Captures{SemanticScholarBatches: [][]string{}, OpenAlexDoiBatches: [][]string{}, SourceLookupIssns: []string{}, SourceLookupTitles: []string{}, JournalWorkRequests: [][2]any{}, SourceWorkRequests: [][2]any{}}}
 }
 
@@ -300,7 +302,11 @@ func (transport *FixtureTransport) fixtureSourceWorks(request Request) (any, err
 	pageIndex := fixturePageIndex(request.Cursor)
 	threshold := transport.data.OpenAlexSourceWorksPlanRestrictedAfterPage
 	if isFixtureSourceRestricted(request.FromSyncDate, transport.data.IsOpenAlexSourceWorksPlanRestricted, threshold, pageIndex) {
-		return nil, transport.httpError(request, 429, map[string]any{"error": "Plan upgrade required", "message": "The from_created_date filter requires a Premium plan."})
+		status := uint16(429)
+		if transport.data.OpenAlexSourceWorksPlanRestrictedStatus != nil {
+			status = *transport.data.OpenAlexSourceWorksPlanRestrictedStatus
+		}
+		return nil, transport.httpError(request, status, map[string]any{"error": "Plan upgrade required", "message": "The from_created_date filter requires a Premium plan."})
 	}
 	if status := fixtureStatus(transport.data.OpenAlexSourceWorksStatus); status != 200 {
 		return nil, transport.httpError(request, status, map[string]any{"error": "fixture OpenAlex source works failure"})
