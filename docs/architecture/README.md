@@ -200,7 +200,7 @@ Provider 只能返回规范 `JournalDraft`、`IssueDraft`、`ArticleDraft` 和 `
 ### Scholarly 索引
 
 1. `index_provider_routes` 为该目录选择 `scholarly` 索引能力。
-2. Provider 接收 contract v3 的规范 `JournalCatalogEntry` 与同步 context；Crossref 按 ISSN 以 created 日期分片收集完整清单（不排序、每次 225 条），计数校验通过后在本地工作集中按期次排序；整刊 404 或为空时尝试下一个 ISSN。
+2. Provider 接收 contract v3 的规范 `JournalCatalogEntry` 与同步 context；Crossref 按 ISSN 以 created 日期分片收集完整清单（不排序、每次 1000 条，1001–5000 条的分片用 cursor），计数校验通过后在本地工作集中按期次排序；整刊 404 或为空时尝试下一个 ISSN。
 3. 全部 ISSN 都没有可用 Crossref 清单时，OpenAlex 解析 source 并作为文章列表 fallback。
 4. 对当前输出页先按 DOI 批量请求 Semantic Scholar，再只为仍缺字段的记录请求 OpenAlex；所有上游 URL 在映射边界丢弃。
 5. 增量运行覆盖从冻结的远端头部到成功 anchor 的规范期次，并完整包含该边界期次；update 日期条件只缩小候选，不能替代边界证明。

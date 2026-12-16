@@ -79,15 +79,15 @@ LitRadar 采用官方建议的“小窗口、created 条件、小结果单响应
 
 | 步骤            | 查询与完成条件                                                                                                                                                            |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 创建日期定界    | 无 cursor，`rows=1&sort=created&order=asc`，只加 `until-created-date:T`，不加 update 条件；用最早记录的 `created.timestamp` 毫秒值转换为 UTC 秒下界 `C`。                 |
-| 普通分片        | 查询 `[C,T]` 或其子区间，无 cursor、无 sort/order、`rows=225`。响应条数必须等于 `min(message.total-results,225)`；总数不超过 225 时，实际条数和唯一数必须都与总数相等。   |
-| 大于 225 的分片 | 丢弃探测响应的文章前缀，将 UTC 整秒闭区间 `[a,b]` 二分为 `[a,m]`、`[m+1,b]`；继续单响应探测，最大深度 64。                                                                |
-| 单秒仍大于 225  | 该片从 `cursor=*&rows=225` 完整重取，无 sort/order；后续只改变 cursor，其他参数固定，不使用 offset。                                                                      |
-| 完整性校验      | 每片累计条数、唯一数和首响应总数一致；每页总数不得漂移，父片等于子片之和，根总数等于全局唯一数。游标最后一页恰好满 225 条时继续确认终止响应，不能仅凭已达到总数提前完成。 |
+| 根分片          | 直接查询 `[C,T]`，`C` 固定为 UTC `1970-01-01T00:00:00`，不再单独请求最早记录；根探测 HTTP 404 与原发现请求一样尝试下一个 ISSN。                                            |
+| 普通分片        | 查询 `[C,T]` 或其子区间，无 cursor、无 sort/order、`rows=1000`。响应条数必须等于 `min(message.total-results,1000)`；总数不超过 1000 时，实际条数和唯一数必须都与总数相等。 |
+| 1001–5000 条    | 丢弃探测响应的文章前缀，该片从 `cursor=*&rows=1000` 完整重取，无 sort/order；后续只改变 cursor，其他参数固定，不使用 offset。                                             |
+| 大于 5000 条    | 丢弃探测响应的文章前缀，将 UTC 整秒闭区间 `[a,b]` 二分为 `[a,m]`、`[m+1,b]`；继续单响应探测，最大深度 64。单秒仍大于 1000 条时按上一行用 cursor 完整重取。               |
+| 完整性校验      | 每片累计条数、唯一数和首响应总数一致；每页总数不得漂移，父片等于子片之和，根总数等于全局唯一数。游标最后一页恰好满 1000 条时继续确认终止响应，不能仅凭已达到总数提前完成。 |
 
-无更新过滤的发现请求若恰好返回 1 条有效完整记录，会通过既有收集校验与存储路径复用该响应，在一个事务中提交 Discovery 与 Ready、推进一次序号，省去第二次 Crossref 请求。带更新过滤、总数更大、响应不完整或无效的情况仍必须进入收集流程。
+单次请求固定为 [官方允许的最大值 1000 条](https://github.com/CrossRef/rest-api-doc#rows)，并用 `select` 只取工作集消费的字段（DOI、题名、卷期页码、摘要、四种出版日期、`created`、作者和 `updated-by`；Crossref 不提供可选择的 PMID）。实测 1000 条约 1–5 MiB，单次耗时与 225 条全字段相当。不使用 `rows=0` 探测或超限回退。
 
-单次请求固定为 225 条。[官方允许的最大 rows 为 1000](https://github.com/CrossRef/rest-api-doc#rows)，单响应与计数校验方案不需要使用最大值；较小阈值可能增加分片和请求数，但不使用 `rows=0` 探测或超限回退。
+带更新过滤的根总数为 0 时不视为空刊，仍按 anchor 规则无过滤重放；只有无更新过滤的根总数为 0 才尝试下一个 ISSN 或 OpenAlex。多秒游标分片重试一次后仍漂移时，丢弃该片记录并按创建时间二分，不再整刊失败。
 
 日期边界采用官方支持的[包含式 UTC 秒精度](https://community.crossref.org/t/query-the-rest-api-with-hour-minute-second-resolution/13821)。有界 Incremental 在每个分片附加相同的 `from-update-date:<anchor 的 from_sync_date>` 和 `until-update-date:T`，创建日期则始终覆盖整刊历史。下界按下文 anchor 规则取上一期和前一期的最早 Crossref 创建日期；旧 anchor 保存的日期晚于 `T` 的日期时（例如提前出版的下一年卷），改用 `T` 的日期往前一年，不再去掉 update 条件扫描整刊历史。因此早年创建、最近修改的 DOI 不会因创建年份早于更新下界而被排除。无 anchor、FullRescan 或同源无界重放去掉全部 update 条件，只保留完整 created 范围和同一 `T`；无界重放还保留已经冻结的 candidate。
 
@@ -139,7 +139,7 @@ Crossref Incremental 在整个工作集验证后，才从本地首个有效期�
 
 OpenAlex 使用有序分页与整期边界停止规则；套餐拒绝日期 filter 时改为无过滤重放。两条路径的 next anchor 都取冻结 candidate，不因恢复时出现新 head 而重新计算。日期 filter 不能替代期次边界校验。
 
-traversal checkpoint 为 v2，保存冻结窗口、Crossref token/收集阶段/计数或本地输出位置，受 65,536 字节上限约束。恢复时只接受 v2；其他版本、无版本或损坏状态会报 `scholarly checkpoint is invalid or obsolete; restart the indexing run`，处理见 [CLI 参考](../cli.md#无效的-traversal-checkpoint)。成功 anchor 为 v1；遍历格式独立于内容库、控制库和批次账本版本，存储版本见[数据库参考](../database.md#连接和版本)。
+traversal checkpoint 为 v3，保存冻结窗口、Crossref token/收集阶段/计数或本地输出位置，受 65,536 字节上限约束。v3 改为 1000 条分页、选择字段和无发现请求，旧 cursor 的查询参数不再相同，因此恢复时只接受 v3；其他版本、无版本或损坏状态会报 `scholarly checkpoint is invalid or obsolete; restart the indexing run`，处理见 [CLI 参考](../cli.md#无效的-traversal-checkpoint)。成功 anchor 为 v1；遍历格式独立于内容库、控制库和批次账本版本，存储版本见[数据库参考](../database.md#连接和版本)。
 
 同次中断恢复可复用已验证片和当前有效 cursor。下一次独立 `--update` 必须新建查询和 `T`，保留成功边界整期补查，才能收录上次期次后来追加的文章；终点 cursor 不是永久变更水位。增量窗口按已保存的上一期和前一期确定，没有固定回看 7 天或 30 天的窗口。
 
@@ -189,7 +189,7 @@ Crossref、OpenAlex 和 Semantic Scholar 共用的 HTTP client 禁止自动重�
 
 修改 adapter 时至少覆盖：
 
-- Crossref created/update 组合、UTC 包含式秒分界、0/224/225/226/1000/1001 条与空子片、单次响应大小保护、多 ISSN 404 和 OpenAlex fallback；
+- Crossref created/update 组合、UTC 包含式秒分界、0/1000/1001/5000/5001 条与空子片、多秒游标漂移后二分、单次响应大小保护、根探测 404 的多 ISSN 和 OpenAlex fallback；
 - 10,001/100,001 条分散创建日期或集中单秒的完整收集，去重、父子/根计数和持久重试预算；
 - 本地乱序期次归并、同日平局、整期 base 补查，以及下一次 update 新增的边界文章；
 - Crossref/OpenAlex 规范字段产生相同 issue fingerprint，anchor 不含上游 ID；

@@ -199,23 +199,24 @@ func TestCrossrefWorksetDenseCursorRequiresTerminalPage(t *testing.T) {
 			initial := worksetTestState()
 			initial.FrozenAt = 1
 			workset := createTestWorkset(t, initial)
-			acceptTestWorkset(t, workset, worksetTestPage(0, 1, 1, 450))
-			acceptTestWorkset(t, workset, worksetTestPage(0, 225, 1, 450))
-			acceptTestWorkset(t, workset, worksetTestPage(0, 225, 1, 450))
-			state := acceptTestWorkset(t, workset, worksetTestPage(225, 225, 1, 450))
-			if state.Phase.Kind != "collect" || state.Phase.Received != 450 {
+			const rows, total = crossrefCollectionRows, 2 * crossrefCollectionRows
+			acceptTestWorkset(t, workset, worksetTestPage(0, 1, 1, total))
+			acceptTestWorkset(t, workset, worksetTestPage(0, rows, 1, total))
+			acceptTestWorkset(t, workset, worksetTestPage(0, rows, 1, total))
+			state := acceptTestWorkset(t, workset, worksetTestPage(rows, rows, 1, total))
+			if state.Phase.Kind != "collect" || state.Phase.Received != total {
 				t.Fatal("full final cursor page was accepted as terminal", state)
 			}
 			count := 0
 			if hasUnexpectedTail {
 				count = 1
 			}
-			state = acceptTestWorkset(t, workset, worksetTestPage(450, count, 1, 450))
+			state = acceptTestWorkset(t, workset, worksetTestPage(total, count, 1, total))
 			if hasUnexpectedTail {
 				if state.Phase.Retry != 1 || state.Phase.Received != 0 || countWorksetRows(t, workset, "works") != 0 {
 					t.Fatal(state)
 				}
-				if _, err := workset.Accept(worksetTestPage(0, 1, 1, 450)); err == nil {
+				if _, err := workset.Accept(worksetTestPage(0, 1, 1, total)); err == nil {
 					t.Fatal("second incomplete cursor did not fail")
 				}
 				if !reflect.DeepEqual(state, workset.Checkpoint()) {
@@ -225,13 +226,20 @@ func TestCrossrefWorksetDenseCursorRequiresTerminalPage(t *testing.T) {
 				if state.Phase.Kind != "ready" {
 					t.Fatal(state)
 				}
-				first, err := workset.Emit("9999-12-31", nil, nil)
-				if err != nil || len(first.Works) != 225 || !first.HasMore {
-					t.Fatalf("first: %+v %v", first, err)
+				emitted, after := 0, (*EmissionKey)(nil)
+				for {
+					page, err := workset.Emit("9999-12-31", nil, after)
+					if err != nil || len(page.Works) == 0 || len(page.Works) > 225 {
+						t.Fatalf("page: %d %v", len(page.Works), err)
+					}
+					emitted += len(page.Works)
+					if !page.HasMore {
+						break
+					}
+					after = page.After
 				}
-				last, err := workset.Emit("9999-12-31", nil, first.After)
-				if err != nil || len(last.Works) != 225 || last.HasMore {
-					t.Fatalf("last: %d %v %v", len(last.Works), last.HasMore, err)
+				if emitted != total {
+					t.Fatalf("emitted %d of %d", emitted, total)
 				}
 			}
 		})

@@ -101,7 +101,7 @@ func (workset *CrossrefWorkset) acceptCollection(page CrossrefPage, phase Crossr
 
 // isTerminalCrossrefPage requires a short cursor page even when a full page reaches the total.
 func isTerminalCrossrefPage(page CrossrefPage, phase CrossrefPhase) bool {
-	return phase.Cursor == nil || len(page.Items) < 225
+	return phase.Cursor == nil || len(page.Items) < crossrefCollectionRows
 }
 
 func splitSecond(first, last int64) (int64, error) {
@@ -113,6 +113,9 @@ func splitSecond(first, last int64) (int64, error) {
 
 func (workset *CrossrefWorkset) retryLeaf(partition int64, retry uint8, reason string) error {
 	if retry >= 1 {
+		if phase := workset.state.Phase; phase.Kind == "collect" && phase.Partition == partition && phase.Cursor != nil && phase.From < phase.Until {
+			return workset.splitDriftingCursor(phase, reason)
+		}
 		return invalidWorkset("Crossref partition drift persisted after one retry: " + reason)
 	}
 	if err := worksetStorageError(worksetQueries.DeletePartitionWorks(context.Background(), workset.connection, worksetdb.DeletePartitionWorksParams{Leaf: storage.Integer(partition)})); err != nil {
@@ -122,6 +125,18 @@ func (workset *CrossrefWorkset) retryLeaf(partition int64, retry uint8, reason s
 		return err
 	}
 	slog.Warn("source.crossref.partition_retried", "reason", reason, "generation", workset.state.Generation)
+	return workset.nextPartition()
+}
+
+// splitDriftingCursor discards a multi-second cursor partition that drifted twice and probes its halves instead.
+func (workset *CrossrefWorkset) splitDriftingCursor(phase CrossrefPhase, reason string) error {
+	if err := worksetStorageError(worksetQueries.DeletePartitionWorks(context.Background(), workset.connection, worksetdb.DeletePartitionWorksParams{Leaf: storage.Integer(phase.Partition)})); err != nil {
+		return err
+	}
+	if err := workset.splitCollectionPartition(phase); err != nil {
+		return err
+	}
+	slog.Warn("source.crossref.partition_split_after_drift", "reason", reason, "generation", workset.state.Generation)
 	return workset.nextPartition()
 }
 
@@ -241,13 +256,13 @@ func (workset *CrossrefWorkset) prepareCollectionProbe(page CrossrefPage, phase 
 		if err := worksetStorageError(worksetQueries.SetPartitionExpected(context.Background(), workset.connection, worksetdb.SetPartitionExpectedParams{Expected: new(storage.Integer(page.TotalResults)), ID: storage.Integer(phase.Partition)})); err != nil {
 			return false, err
 		}
-		if uint64(len(page.Items)) != min(page.TotalResults, 225) {
+		if uint64(len(page.Items)) != min(page.TotalResults, crossrefCollectionRows) {
 			return true, workset.retryLeaf(phase.Partition, phase.Retry, "single response was truncated")
 		}
-		if page.TotalResults > 225 {
-			return true, workset.advanceLargeCollectionProbe(phase)
+		if page.TotalResults > crossrefCollectionRows {
+			return true, workset.advanceLargeCollectionProbe(phase, page.TotalResults)
 		}
-	} else if len(page.Items) > 225 {
+	} else if len(page.Items) > crossrefCollectionRows {
 		return true, workset.retryLeaf(phase.Partition, phase.Retry, "cursor page exceeds the requested size")
 	}
 	return false, nil
@@ -424,15 +439,15 @@ func (workset *CrossrefWorkset) collectionReceivedCount(page CrossrefPage, phase
 		return 0, false, invalidWorkset("Crossref received count overflow")
 	}
 	totalReceived := phase.Received + uint64(len(page.Items))
-	if totalReceived > page.TotalResults || len(page.Items) == 0 && totalReceived != page.TotalResults || phase.Cursor != nil && len(page.Items) < 225 && totalReceived != page.TotalResults {
+	if totalReceived > page.TotalResults || len(page.Items) == 0 && totalReceived != page.TotalResults || phase.Cursor != nil && len(page.Items) < crossrefCollectionRows && totalReceived != page.TotalResults {
 		return 0, true, workset.retryLeaf(phase.Partition, phase.Retry, "cursor count is incomplete or exceeds the expected count")
 	}
 	return totalReceived, false, nil
 }
 
-// advanceLargeCollectionProbe chooses split children or a singleton cursor before selecting the next partition.
-func (workset *CrossrefWorkset) advanceLargeCollectionProbe(phase CrossrefPhase) error {
-	if phase.From < phase.Until {
+// advanceLargeCollectionProbe pages moderate partitions with a cursor and splits larger multi-second ones before selecting the next partition.
+func (workset *CrossrefWorkset) advanceLargeCollectionProbe(phase CrossrefPhase, total uint64) error {
+	if phase.From < phase.Until && total > crossrefCursorLimit {
 		if err := workset.splitCollectionPartition(phase); err != nil {
 			return err
 		}

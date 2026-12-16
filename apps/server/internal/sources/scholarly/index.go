@@ -99,7 +99,7 @@ func mapIndexSourceError(err error) error {
 }
 
 func continueIndexBatch(catalog domain.JournalCatalogEntry, window indexWindow, source indexSource, articles []domain.ArticleDraft) (domain.ProviderBatch, error) {
-	checkpoint, err := encodeIndexCheckpoint(indexCheckpoint{Version: 2, Window: window, Source: source})
+	checkpoint, err := encodeIndexCheckpoint(indexCheckpoint{Version: indexCheckpointVersion, Window: window, Source: source})
 	if err != nil {
 		return domain.ProviderBatch{}, err
 	}

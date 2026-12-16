@@ -264,7 +264,7 @@ func (transport *FixtureTransport) fixtureCrossrefRequest(request Request) (any,
 		if request.Query.Cursor == nil || *request.Query.Cursor == "*" {
 			transport.crossrefPageIndex = 0
 		}
-		offset, rows = transport.crossrefPageIndex, 225
+		offset, rows = transport.crossrefPageIndex, crossrefCollectionRows
 	}
 	items := fixtureCrossrefItems(matching, offset, rows)
 	transport.crossrefPageIndex = offset + len(items)

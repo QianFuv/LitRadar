@@ -146,7 +146,7 @@ func (index *IndexProvider) collectIndexWorkset(ctx context.Context, catalog dom
 	}
 	page, err := index.client.FetchCrossrefPage(ctx, state.Issn, query)
 	if err != nil {
-		if isMissingCrossrefDiscovery(err, state.Phase.Kind) {
+		if isMissingCrossrefDiscovery(err, state.Phase) {
 			if err := workset.Discard(); err != nil {
 				return domain.ProviderBatch{}, err
 			}
@@ -205,10 +205,11 @@ func (index *IndexProvider) emitIndexWorkset(ctx context.Context, catalog domain
 	return batch, nil
 }
 
-// isMissingCrossrefDiscovery switches journal sources only for discovery HTTP 404.
-func isMissingCrossrefDiscovery(err error, phase string) bool {
+// isMissingCrossrefDiscovery switches journal sources only for HTTP 404 on discovery or the untouched root probe.
+func isMissingCrossrefDiscovery(err error, phase CrossrefPhase) bool {
 	var failure *Error
-	return errors.As(err, &failure) && failure.Kind == "HttpStatus" && failure.StatusCode == 404 && phase == "discover"
+	isFirstRequest := phase.Kind == "discover" || phase.Kind == "collect" && phase.Partition == 1 && phase.Cursor == nil && phase.Received == 0
+	return errors.As(err, &failure) && failure.Kind == "HttpStatus" && failure.StatusCode == 404 && isFirstRequest
 }
 
 // validateWorksetEmissionCandidate checks frozen issue identity before loading an emission page.
@@ -293,7 +294,7 @@ func isUnsafeWorksetSelection(unknown bool, base, candidate *IssueGroup, upper s
 	return unknown || base == nil || candidate == nil || base.Date > upper || window.CandidateAnchor != nil && window.BaseAnchor != nil && issueIsOlder(window.CandidateAnchor.Issue, window.BaseAnchor.Issue)
 }
 
-// isEmptyDiscoveredWorkset distinguishes an empty discovery from a verified bounded zero count.
+// isEmptyDiscoveredWorkset treats only an unfiltered zero total as an empty journal; a filtered zero count replays unfiltered first.
 func isEmptyDiscoveredWorkset(state CrossrefCheckpoint) bool {
-	return state.RootTotal != nil && *state.RootTotal == 0 && state.CreatedFrom == nil
+	return state.RootTotal != nil && *state.RootTotal == 0 && (state.CreatedFrom == nil || state.UpdatedFrom == nil)
 }

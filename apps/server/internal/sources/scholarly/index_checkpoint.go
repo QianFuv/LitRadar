@@ -149,6 +149,9 @@ func decodeIndexAnchor(raw string) (*Anchor, error) {
 	return &anchor, nil
 }
 
+// indexCheckpointVersion changes whenever a traversal checkpoint can no longer be resumed by the current request shape.
+const indexCheckpointVersion = 3
+
 func decodeIndexCheckpoint(raw string, _ *string) (indexCheckpoint, error) {
 	var checkpoint indexCheckpoint
 	if len(raw) > 65536 {
@@ -160,7 +163,7 @@ func decodeIndexCheckpoint(raw string, _ *string) (indexCheckpoint, error) {
 	source, window := checkpoint.Source, checkpoint.Window
 	isSourceValid := validIndexSource(checkpoint.Version, source)
 	isWindowValid := validIndexWindowAnchors(window) && validIndexWindowProgress(window)
-	if checkpoint.Version != 2 || !isSourceValid || !isWindowValid {
+	if checkpoint.Version != indexCheckpointVersion || !isSourceValid || !isWindowValid {
 		return checkpoint, invalidWorkset("scholarly checkpoint is invalid or obsolete; restart the indexing run")
 	}
 	return checkpoint, nil
@@ -248,7 +251,7 @@ func indexWorksetScope(catalog domain.JournalCatalogEntry, window indexWindow) (
 func validIndexSource(version uint32, source indexSource) bool {
 	switch source.Kind {
 	case "crossref_workset":
-		return version == 2 && source.State != nil && source.State.Validate() == nil
+		return version == indexCheckpointVersion && source.State != nil && source.State.Validate() == nil
 	case "open_alex":
 		return strings.TrimSpace(source.SourceID) != "" && (source.Cursor == nil || *source.Cursor != "")
 	}

@@ -68,7 +68,7 @@ FTS、动态 SQL、临时成员表、schema 检查及迁移 SQL 继续手写。`
 
 工作集使用 `foreign_keys=ON`、DELETE journal、`synchronous=FULL`、5 秒 busy timeout、4 MiB page cache 和禁用 mmap；4 KiB 页及 `max_page_count` 把主文件限制为 4 GiB，事务日志需要额外空间。4 MiB 不是进程总内存上限。记录与当前分片进度在同一事务中保存，完整计数通过后通过索引按 keyset 读取，每页最多 225 条、16 MiB；不将全刊读入内存，也不使用 `/tmp` 大排序文件。
 
-成功 anchor v1、Scholarly traversal v2 和工作集格式 v1 是三个不同的版本。traversal 只接受 v2，其他版本在恢复时报错，处理方式见[无效的 traversal checkpoint](cli.md#无效的-traversal-checkpoint)；NULL traversal 正常新建。旧二进制不能直接恢复 v2。
+成功 anchor v1、Scholarly traversal v3 和工作集格式 v1 是三个不同的版本。traversal 只接受 v3，其他版本在恢复时报错，处理方式见[无效的 traversal checkpoint](cli.md#无效的-traversal-checkpoint)；NULL traversal 正常新建。旧二进制不能直接恢复 v3。
 
 core 仍以内容事务和控制事务确认进度。工作集超前一页时重放该步骤；缺失或可识别损坏时从相同 `C/T`、update 条件和 candidate 重新收集，不能续用缺少前半记录的旧 cursor。Provider 完成输出后可清理缓存，但后续控制提交失败仍需安全重建并幂等重放。磁盘满或容量超限保留正式内容与旧 anchor，不截断结果。正常失败保留未完成缓存；不会自动清理未知文件或其他期刊缓存。
 
@@ -489,7 +489,7 @@ CREATE TABLE hourly_load (
 
 Source、worker、CFP、备份及投递结果使用 typed structs 和标准 `encoding/json`，共享字符串 codec 使用 `encoding/json/v2`。重复字段、非法 UTF-8 和孤立 surrogate 被拒绝；标量或集合元素中的 `null` 按标准库零值规则处理，必填字段和非可空字段在解码前校验，必填对象字段和计数 map 的非空约束单独校验。`json.Number` 保留上游 token，int64/uint64 转换检查范围；不能编码的结果不会以部分 JSON 写入存储。外部 JSON tag 与 SQL 列名一致。
 
-这些 JSON 只接受当前对象格式，positional tuple 和单键对象 enum 等旧格式报错。Scholarly traversal checkpoint 只接受 v2，处理方式见[无效的 traversal checkpoint](cli.md#无效的-traversal-checkpoint)；内容库和 committed identity 不受影响。
+这些 JSON 只接受当前对象格式，positional tuple 和单键对象 enum 等旧格式报错。Scholarly traversal checkpoint 只接受 v3，处理方式见[无效的 traversal checkpoint](cli.md#无效的-traversal-checkpoint)；内容库和 committed identity 不受影响。
 
 周报 `.changes.json` 的 `generated_at` 写为 UTC RFC3339Nano。使用旧时间格式的当前 manifest 在下一次索引发布时重建；旧 prepared intent 要求重跑索引并保留 outbox。其他不符合格式的受管清单不会被自动改写或删除，周报会明确失败，需先归档该文件再重新生成清单。历史清理只作用于可解析 RFC3339Nano 时间和受管摘要文件名。
 

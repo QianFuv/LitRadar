@@ -150,6 +150,17 @@ func encodedDoiLength(value string) int {
 	return min(openAlexURLBudget+1, len(url.QueryEscape(value)))
 }
 
+const (
+	// crossrefCollectionRows is the per-response row count of every collection probe and cursor page; 1000 is Crossref's maximum.
+	crossrefCollectionRows = 1000
+	// crossrefCursorLimit is the largest partition total paged with a cursor instead of being split by creation time.
+	crossrefCursorLimit = 5000
+	// crossrefCreatedFloor is the fixed lower creation bound of the root partition, replacing a separate earliest-record request.
+	crossrefCreatedFloor int64 = 0
+	// crossrefWorkFields selects only the Crossref fields consumed by the workset payload.
+	crossrefWorkFields = "DOI,title,volume,issue,page,abstract,published-online,published-print,published,issued,created,author,updated-by"
+)
+
 // CrossrefParameters validates frozen date bounds and builds the canonical query.
 func CrossrefParameters(query CrossrefQuery) ([]QueryPair, error) {
 	filters := []string{"type:journal-article"}
@@ -168,7 +179,7 @@ func CrossrefParameters(query CrossrefQuery) ([]QueryPair, error) {
 			return nil, err
 		}
 	}
-	return append(pairs, QueryPair{"filter", strings.Join(filters, ",")}), nil
+	return append(pairs, QueryPair{"filter", strings.Join(filters, ",")}, QueryPair{"select", crossrefWorkFields}), nil
 }
 
 func sourceNumber(value any) (domain.Number, bool) {
@@ -303,7 +314,7 @@ func collectionCrossrefParameters(query CrossrefQuery, filters []string) ([]Quer
 		}
 		filters = append(filters, "from-update-date:"+*query.UpdatedFrom, "until-update-date:"+updated)
 	}
-	pairs = append(pairs, QueryPair{"rows", "225"})
+	pairs = append(pairs, QueryPair{"rows", strconv.Itoa(crossrefCollectionRows)})
 	if query.Cursor != nil {
 		pairs = append(pairs, QueryPair{"cursor", *query.Cursor})
 	}

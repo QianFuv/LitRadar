@@ -176,7 +176,9 @@ func NewCrossrefCheckpoint(issn string, frozenAt int64, updatedFrom *string) (Cr
 	if err != nil {
 		return CrossrefCheckpoint{}, err
 	}
-	state := CrossrefCheckpoint{Token: token, Issn: issn, FrozenAt: frozenAt, UpdatedFrom: clonePointer(updatedFrom), Phase: CrossrefPhase{Kind: "discover"}}
+	from := min(crossrefCreatedFloor, frozenAt)
+	state := CrossrefCheckpoint{Token: token, Issn: issn, FrozenAt: frozenAt, CreatedFrom: &from, UpdatedFrom: clonePointer(updatedFrom)}
+	state.restartCollection()
 	return state, state.Validate()
 }
 func validTimestamp(value int64) bool { return value >= -8334601228800 && value <= 8210266876799 }
@@ -270,10 +272,10 @@ func validCrossrefExpectedCount(phase CrossrefPhase) bool {
 	return phase.Expected == nil || *phase.Expected <= math.MaxInt64 && phase.Received <= *phase.Expected
 }
 
-// validCrossrefCollectionCursor distinguishes a single-second cursor from an untouched probe.
+// validCrossrefCollectionCursor admits a cursor over a single second or a partition no larger than the cursor limit.
 func validCrossrefCollectionCursor(phase CrossrefPhase) bool {
 	if phase.Cursor != nil {
-		return phase.From == phase.Until && *phase.Cursor != "" && phase.Expected != nil && *phase.Expected > 225
+		return *phase.Cursor != "" && phase.Expected != nil && *phase.Expected > crossrefCollectionRows && (phase.From == phase.Until || *phase.Expected <= crossrefCursorLimit)
 	}
 	return phase.Received == 0
 }
