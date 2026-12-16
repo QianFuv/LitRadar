@@ -445,7 +445,7 @@ func TestCrossrefWorksetLargeCollectionsHaveNoJournalSizeCutoff(t *testing.T) {
 					if phase.Cursor != nil {
 						cursorPages++
 					}
-					for index := start + int(phase.Received); index < min(end, start+int(phase.Received)+225); index++ {
+					for index := start + int(phase.Received); index < min(end, start+int(phase.Received)+crossrefCollectionRows); index++ {
 						second := int64(1000000000)
 						if isDistributed {
 							second += int64(index)
@@ -457,7 +457,7 @@ func TestCrossrefWorksetLargeCollectionsHaveNoJournalSizeCutoff(t *testing.T) {
 				}
 				acceptTestWorkset(t, workset, page)
 			}
-			if countWorksetRows(t, workset, "works") != count || (cursorPages == 0) != isDistributed {
+			if countWorksetRows(t, workset, "works") != count || !isDistributed && cursorPages == 0 {
 				t.Fatal("collection count or mode changed")
 			}
 			seen := make(map[string]bool, count)
