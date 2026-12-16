@@ -397,7 +397,13 @@ func TestCrossrefWorksetRejectsPathAliasesAndConcurrentRootCreation(t *testing.T
 	}
 }
 
+// TestCrossrefWorksetLargeCollectionsHaveNoJournalSizeCutoff collects and emits 100,001 works
+// in single-second and distributed modes. The platform-independent logic keeps its full scale
+// on Linux without -race, the CI lane Go Linux (regular).
 func TestCrossrefWorksetLargeCollectionsHaveNoJournalSizeCutoff(t *testing.T) {
+	if runtime.GOOS != "linux" || isRaceEnabled {
+		t.Skip("100,001-row workset runs only on Linux without -race (CI lane Go Linux (regular))")
+	}
 	for _, isDistributed := range []bool{false, true} {
 		t.Run(fmt.Sprint(isDistributed), func(t *testing.T) {
 			const count = 100001
