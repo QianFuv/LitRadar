@@ -10,6 +10,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/QianFuv/LitRadar/apps/server/internal/storage/sqlc/worksetdb"
 	storage "github.com/QianFuv/LitRadar/apps/server/internal/storage/sqlite"
@@ -65,6 +66,24 @@ func (workset *CrossrefWorkset) Group(anchor Anchor) (*IssueGroup, error) {
 	}
 	row, err := worksetQueries.GroupByFingerprint(context.Background(), workset.connection, worksetdb.GroupByFingerprintParams{Fingerprint: storage.Text(key)})
 	return decodeWorksetGroup(row.Anchor, row.Date, err)
+}
+
+// SyncLowerBound returns the UTC date of the earliest Crossref creation among the anchor's issue and the next older issue.
+// Every later update of those works is no earlier than their creation, so the next incremental update filter still sees the whole boundary issue.
+func (workset *CrossrefWorkset) SyncLowerBound(anchor Anchor) (*string, error) {
+	key, err := anchor.Issue.MarshalJSON()
+	if err != nil {
+		return nil, worksetStorageError(err)
+	}
+	earliest, err := worksetQueries.EarliestCreatedFromGroup(context.Background(), workset.connection, worksetdb.EarliestCreatedFromGroupParams{Fingerprint: storage.Text(key)})
+	if err != nil {
+		return nil, worksetStorageError(err)
+	}
+	if earliest < 0 {
+		return nil, nil
+	}
+	date := time.UnixMilli(earliest).UTC().Format(time.DateOnly)
+	return &date, nil
 }
 
 // decodeWorksetGroup validates a generated projection before decoding its anchor.

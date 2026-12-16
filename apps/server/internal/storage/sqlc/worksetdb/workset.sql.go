@@ -61,6 +61,22 @@ func (q *Queries) DeletePartitionWorks(ctx context.Context, db DBTX, arg DeleteP
 	return err
 }
 
+const EarliestCreatedFromGroup = `-- name: EarliestCreatedFromGroup :one
+SELECT CAST(IFNULL(MIN(CAST(json_extract(w.payload,'$.created.timestamp') AS INTEGER)),-1) AS INTEGER) AS earliest FROM works w
+WHERE w.group_rank IN (SELECT g.rank FROM groups g WHERE g.rank>=(SELECT c.rank FROM groups c WHERE c.fingerprint=?1) ORDER BY g.rank LIMIT 2)
+`
+
+type EarliestCreatedFromGroupParams struct {
+	Fingerprint sqlite.Text
+}
+
+func (q *Queries) EarliestCreatedFromGroup(ctx context.Context, db DBTX, arg EarliestCreatedFromGroupParams) (int64, error) {
+	row := db.QueryRowContext(ctx, EarliestCreatedFromGroup, arg.Fingerprint)
+	var earliest int64
+	err := row.Scan(&earliest)
+	return earliest, err
+}
+
 const EmissionRows = `-- name: EmissionRows :many
 SELECT w.group_rank,w.date,w.key,length(CAST(w.payload AS BLOB)) FROM works w INDEXED BY works_emit JOIN groups g ON g.rank=w.group_rank
 WHERE (w.group_rank,w.sort_date,w.key)>(CAST(?3 AS INTEGER),CAST(?4 AS INTEGER),CAST(?5 AS TEXT)) AND g.date<=?1 AND (?2 IS NULL OR g.date>=?2)

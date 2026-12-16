@@ -89,7 +89,7 @@ LitRadar 采用官方建议的“小窗口、created 条件、小结果单响应
 
 单次请求固定为 225 条。[官方允许的最大 rows 为 1000](https://github.com/CrossRef/rest-api-doc#rows)，单响应与计数校验方案不需要使用最大值；较小阈值可能增加分片和请求数，但不使用 `rows=0` 探测或超限回退。
 
-日期边界采用官方支持的[包含式 UTC 秒精度](https://community.crossref.org/t/query-the-rest-api-with-hour-minute-second-resolution/13821)。有界 Incremental 在每个分片附加相同的 `from-update-date:<anchor 年份的 1 月 1 日>` 和 `until-update-date:T`，创建日期则始终覆盖整刊历史。因此早年创建、最近修改的 DOI 不会因创建年份早于更新下界而被排除。无 anchor、FullRescan 或同源无界重放去掉全部 update 条件，只保留完整 created 范围和同一 `T`；无界重放还保留已经冻结的 candidate。
+日期边界采用官方支持的[包含式 UTC 秒精度](https://community.crossref.org/t/query-the-rest-api-with-hour-minute-second-resolution/13821)。有界 Incremental 在每个分片附加相同的 `from-update-date:<anchor 的 from_sync_date>` 和 `until-update-date:T`，创建日期则始终覆盖整刊历史。下界按下文 anchor 规则取上一期和前一期的最早 Crossref 创建日期；旧 anchor 保存的日期晚于 `T` 的日期时（例如提前出版的下一年卷），改用 `T` 的日期往前一年，不再去掉 update 条件扫描整刊历史。因此早年创建、最近修改的 DOI 不会因创建年份早于更新下界而被排除。无 anchor、FullRescan 或同源无界重放去掉全部 update 条件，只保留完整 created 范围和同一 `T`；无界重放还保留已经冻结的 candidate。
 
 重复、短页与计数矛盾或记录越界时，未发布的叶片最多重取一次，保留其他已验证片；父子/全局计数漂移最多重建一代。预算持久化，重试不改变 `C/T`，持续异常明确失败，不推进成功 anchor。普通 HTTP/transport 重试按后文的有限预算处理，HTTP 500 不会触发更换 cursor 或整片重扫。
 
@@ -129,7 +129,7 @@ OpenAlex `/sources` 以 ISSN 精确查询优先，题名 search 只作为 fallba
 
 ## Issue anchor、fallback 与能力边界
 
-Scholarly anchor v1 使用 Provider 私有 JSON，保存规范 issue fingerprint 和可用的 `from_sync_date`。fingerprint 与内容 issue identity 的优先级一致：
+Scholarly anchor v1 使用 Provider 私有 JSON，保存规范 issue fingerprint 和可用的 `from_sync_date`。Crossref 成功完成时，`from_sync_date` 取新 anchor 所在期次及其前一期全部记录中最早的 Crossref `created` UTC 日期：这两期记录之后的任何更新都不早于创建时间，下一次增量因此能看到完整的边界期次和上一期，又不必重扫整年的更新。OpenAlex 路径的 anchor 仍取出版年份的 1 月 1 日。fingerprint 与内容 issue identity 的优先级一致：
 
 1. publication year + 规范化 volume/issue（至少一个存在）；
 2. 规范日期；
@@ -141,7 +141,7 @@ OpenAlex 使用有序分页与整期边界停止规则；套餐拒绝日期 filt
 
 traversal checkpoint 为 v2，保存冻结窗口、Crossref token/收集阶段/计数或本地输出位置，受 65,536 字节上限约束。恢复时只接受 v2；其他版本、无版本或损坏状态会报 `scholarly checkpoint is invalid or obsolete; restart the indexing run`，处理见 [CLI 参考](../cli.md#无效的-traversal-checkpoint)。成功 anchor 为 v1；遍历格式独立于内容库、控制库和批次账本版本，存储版本见[数据库参考](../database.md#连接和版本)。
 
-同次中断恢复可复用已验证片和当前有效 cursor。下一次独立 `--update` 必须新建查询和 `T`，保留成功边界整期补查，才能收录上次期次后来追加的文章；终点 cursor 不是永久变更水位。当前规则没有固定回看 7 天或 30 天的窗口。
+同次中断恢复可复用已验证片和当前有效 cursor。下一次独立 `--update` 必须新建查询和 `T`，保留成功边界整期补查，才能收录上次期次后来追加的文章；终点 cursor 不是永久变更水位。增量窗口按已保存的上一期和前一期确定，没有固定回看 7 天或 30 天的窗口。
 
 这条边界增量能发现新期次和成功边界期次后续追加的文章，但不保证发现更早历史期次的补录，也不保证刷新边界以前文章的摘要、OA、作者或撤稿关系。需要核对历史回填和旧元数据时运行 `--full-rescan`；该模式扫描完整 source 历史且不生成 changes JSON。
 

@@ -89,3 +89,7 @@ SELECT leaf FROM works WHERE key=?1;
 
 -- name: WorkPayload :one
 SELECT payload FROM works WHERE key=?1;
+
+-- name: EarliestCreatedFromGroup :one
+SELECT CAST(IFNULL(MIN(CAST(json_extract(w.payload,'$.created.timestamp') AS INTEGER)),-1) AS INTEGER) AS earliest FROM works w
+WHERE w.group_rank IN (SELECT g.rank FROM groups g WHERE g.rank>=(SELECT c.rank FROM groups c WHERE c.fingerprint=?1) ORDER BY g.rank LIMIT 2);

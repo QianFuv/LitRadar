@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"strings"
+	"time"
 
 	domain "github.com/QianFuv/LitRadar/apps/server/internal/domain/sources"
 	"github.com/QianFuv/LitRadar/apps/server/internal/provider"
@@ -200,6 +201,21 @@ func indexWindowFilter(window indexWindow, currentDate *string) *string {
 		return nil
 	}
 	return clonePointer(from)
+}
+
+// crossrefWindowFilter keeps the Crossref update filter when a stored sync date lies after the frozen date.
+// Anchors written before the issue-based lower bound may carry next year's January 1; those look back one year instead of scanning unfiltered history.
+func crossrefWindowFilter(window indexWindow, frozenDate *string) *string {
+	from := indexWindowFilter(window, nil)
+	if from == nil || frozenDate == nil || *from <= *frozenDate {
+		return from
+	}
+	frozen, err := time.Parse(time.DateOnly, *frozenDate)
+	if err != nil {
+		return nil
+	}
+	lookback := frozen.AddDate(-1, 0, 0).Format(time.DateOnly)
+	return &lookback
 }
 
 func prepareIndexReplay(window *indexWindow) {

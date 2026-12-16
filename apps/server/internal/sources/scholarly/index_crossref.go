@@ -12,7 +12,7 @@ import (
 )
 
 func (index *IndexProvider) startWorkset(catalog domain.JournalCatalogEntry, window indexWindow, issn string, frozen int64, createdFrom *int64) (resultValue1 domain.ProviderBatch, resultError error) {
-	state, err := NewCrossrefCheckpoint(issn, frozen, indexWindowFilter(window, indexDate(frozen)))
+	state, err := NewCrossrefCheckpoint(issn, frozen, crossrefWindowFilter(window, indexDate(frozen)))
 	if err != nil {
 		return domain.ProviderBatch{}, err
 	}
@@ -74,7 +74,7 @@ func (index *IndexProvider) fetchWorkset(ctx context.Context, catalog domain.Jou
 	if !reflect.DeepEqual(state.Candidate, window.CandidateAnchor) {
 		return domain.ProviderBatch{}, invalidWorkset("Crossref checkpoint candidate does not match the frozen window")
 	}
-	if !reflect.DeepEqual(state.UpdatedFrom, indexWindowFilter(window, indexDate(state.FrozenAt))) {
+	if !reflect.DeepEqual(state.UpdatedFrom, crossrefWindowFilter(window, indexDate(state.FrozenAt))) {
 		return domain.ProviderBatch{}, invalidWorkset("Crossref checkpoint update bounds do not match the frozen window")
 	}
 	scope, err := indexWorksetScope(catalog, window)
@@ -184,6 +184,16 @@ func (index *IndexProvider) emitIndexWorkset(ctx context.Context, catalog domain
 		state.Sequence++
 		state.Phase.After = page.After
 		return continueIndexBatch(catalog, window, indexSource{Kind: "crossref_workset", State: &state}, articles)
+	}
+	if window.CandidateAnchor != nil {
+		lower, err := workset.SyncLowerBound(*window.CandidateAnchor)
+		if err != nil {
+			return domain.ProviderBatch{}, err
+		}
+		if lower != nil {
+			window.CandidateAnchor = copyAnchor(window.CandidateAnchor)
+			window.CandidateAnchor.FromSyncDate = lower
+		}
 	}
 	batch, err := completeIndexBatch(catalog, window, articles)
 	if err != nil {
