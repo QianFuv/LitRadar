@@ -321,8 +321,10 @@ jobs:
           node-version: "26.11.1"
       - name: Package and smoke Windows distribution
         id: package_and_smoke_windows_distribution
-        shell: bash
-        run: node apps/server/scripts/package-windows.mjs . "${RELEASE_VERSION:-$(cat VERSION)}" "$GITHUB_SHA"
+        shell: pwsh
+        run: |
+          $version = if ($env:RELEASE_VERSION) { $env:RELEASE_VERSION } else { (Get-Content VERSION -Raw).Trim() }
+          node apps/server/scripts/package-windows.mjs . $version $env:GITHUB_SHA
       - name: Record build-acceptance provenance
         id: record_build_acceptance_provenance
         if: always()
