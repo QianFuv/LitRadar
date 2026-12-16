@@ -22,6 +22,24 @@ async function readRenderedScale(locator: Locator): Promise<number> {
   });
 }
 
+/** Whether review screenshots are written to output/ui; set LITRADAR_CAPTURE_UI=1 to keep them. */
+const SHOULD_CAPTURE_UI = process.env.LITRADAR_CAPTURE_UI === '1';
+
+/**
+ * Save a UI review screenshot under output/ui only when LITRADAR_CAPTURE_UI=1.
+ *
+ * @param page - Page to capture.
+ * @param options - Playwright screenshot options with the output/ui path.
+ */
+async function captureUi(
+  page: Page,
+  options: NonNullable<Parameters<Page['screenshot']>[0]>,
+): Promise<void> {
+  if (SHOULD_CAPTURE_UI) {
+    await page.screenshot(options);
+  }
+}
+
 type ChromeColorProperty = 'backgroundColor' | 'borderColor' | 'color';
 
 /**
@@ -148,7 +166,7 @@ async function expectExactTotalsOmitted(page: Page): Promise<void> {
   });
   await expect.poll(async () => Math.round((await header.boundingBox())?.y ?? -1)).toBe(pinnedTop);
   await expect(resultCount).toHaveCount(0);
-  await page.screenshot({ path: '../../../output/ui/active-filter-sticky.png', fullPage: true });
+  await captureUi(page, { path: '../../../output/ui/active-filter-sticky.png', fullPage: true });
 
   await scrollContainer.evaluate((element) => {
     element.scrollTop = 0;
@@ -603,7 +621,7 @@ async function showsBootstrapBoundary(page: Page): Promise<void> {
   await expect(page.getByLabel('邀请码')).toBeVisible();
   await expect(page.getByRole('button', { name: '注册' }).first()).toBeDisabled();
   await expect(page.locator('[data-auth-header-mode="register"]')).toBeVisible();
-  await page.screenshot({ path: '../../../output/ui/login-desktop.png', fullPage: true });
+  await captureUi(page, { path: '../../../output/ui/login-desktop.png', fullPage: true });
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('[data-auth-state="form"]')).toBeVisible();
@@ -612,7 +630,7 @@ async function showsBootstrapBoundary(page: Page): Promise<void> {
       .locator('#main-content')
       .evaluate((element) => element.scrollWidth <= element.clientWidth),
   ).toBe(true);
-  await page.screenshot({ path: '../../../output/ui/login-mobile.png', fullPage: true });
+  await captureUi(page, { path: '../../../output/ui/login-mobile.png', fullPage: true });
 }
 
 /**
@@ -719,7 +737,7 @@ async function verifiesAggregatedSettingsCenter(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: '常规', exact: true })).toBeVisible();
   await expect(settingsDialog.locator('[data-motion-section-header="general"]')).toBeVisible();
   await expect(settingsDialog).toHaveCSS('width', '1600px');
-  await page.screenshot({
+  await captureUi(page, {
     path: '../../../output/ui/settings-center-desktop.png',
     fullPage: true,
   });
@@ -768,7 +786,7 @@ async function verifiesAggregatedSettingsCenter(page: Page): Promise<void> {
   expect(
     await mobileCategories.evaluate((element) => element.scrollWidth > element.clientWidth),
   ).toBe(true);
-  await page.screenshot({
+  await captureUi(page, {
     path: '../../../output/ui/settings-center-mobile.png',
     fullPage: true,
   });
@@ -811,7 +829,7 @@ async function verifiesDynamicSettings(page: Page): Promise<void> {
   expect(
     await settingsDialog.evaluate((element) => element.scrollWidth <= element.clientWidth),
   ).toBe(true);
-  await page.screenshot({
+  await captureUi(page, {
     path: '../../../output/ui/settings-dynamic-dark-desktop.png',
     fullPage: true,
   });
@@ -822,7 +840,7 @@ async function verifiesDynamicSettings(page: Page): Promise<void> {
   expect(
     await settingsDialog.evaluate((element) => element.scrollWidth <= element.clientWidth),
   ).toBe(true);
-  await page.screenshot({
+  await captureUi(page, {
     path: '../../../output/ui/settings-dynamic-light-mobile.png',
     fullPage: true,
   });
@@ -855,13 +873,13 @@ async function verifiesAdministratorCenter(page: Page): Promise<void> {
   await expect(adminDialog.locator('[data-motion-section-header="overview"]')).toBeVisible();
   const desktopCategories = adminDialog.getByRole('tablist', { name: '管理分类' });
   await expect(desktopCategories.getByRole('tab')).toHaveCount(7);
-  await page.screenshot({ path: '../../../output/ui/admin-center-desktop.png', fullPage: true });
+  await captureUi(page, { path: '../../../output/ui/admin-center-desktop.png', fullPage: true });
 
   await desktopCategories.getByRole('tab', { name: '负载' }).click();
   await expect(page).toHaveURL('/?q=graph&admin=load');
   await expect(adminDialog.getByRole('table', { name: /调用排行/ })).toContainText('/api/articles');
   await expect(adminDialog.locator('[data-telemetry-trend="http"]')).toBeVisible();
-  await page.screenshot({ path: '../../../output/ui/admin-load-desktop.png', fullPage: true });
+  await captureUi(page, { path: '../../../output/ui/admin-load-desktop.png', fullPage: true });
 
   await desktopCategories.getByRole('tab', { name: '用户' }).click();
   await expect(page).toHaveURL('/?q=graph&admin=users');
@@ -892,7 +910,7 @@ async function verifiesAdministratorCenter(page: Page): Promise<void> {
   await expect(taskDialog.getByLabel('元数据 CSV 文件名（可选）')).toHaveValue('journals.csv');
   await taskDialog.getByRole('button', { name: '取消' }).click();
   await expect(taskDialog).toHaveCount(0);
-  await page.screenshot({ path: '../../../output/ui/admin-scheduled-desktop.png', fullPage: true });
+  await captureUi(page, { path: '../../../output/ui/admin-scheduled-desktop.png', fullPage: true });
   await adminDialog.getByRole('button', { name: '返回' }).click();
   await expect(page).toHaveURL('/?q=graph');
   await expect(adminDialog).toHaveCount(0);
@@ -922,7 +940,7 @@ async function verifiesAdministratorCenter(page: Page): Promise<void> {
   expect(
     await mobileCategories.evaluate((element) => element.scrollWidth > element.clientWidth),
   ).toBe(true);
-  await page.screenshot({ path: '../../../output/ui/admin-center-mobile.png', fullPage: true });
+  await captureUi(page, { path: '../../../output/ui/admin-center-mobile.png', fullPage: true });
   const mobileScheduledButton = mobileCategories.getByRole('tab', { name: '计划任务' });
   await mobileScheduledButton.scrollIntoViewIfNeeded();
   await mobileScheduledButton.click();
@@ -930,7 +948,7 @@ async function verifiesAdministratorCenter(page: Page): Promise<void> {
   expect(await mobileDialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
     true,
   );
-  await page.screenshot({ path: '../../../output/ui/admin-scheduled-mobile.png', fullPage: true });
+  await captureUi(page, { path: '../../../output/ui/admin-scheduled-mobile.png', fullPage: true });
 }
 
 /**
@@ -955,7 +973,7 @@ async function verifiesUnifiedRootWorkspaces(page: Page): Promise<void> {
     'aria-current',
     'page',
   );
-  await page.screenshot({
+  await captureUi(page, {
     path: '../../../output/ui/workspace-favorites-desktop.png',
     fullPage: true,
   });
@@ -974,7 +992,7 @@ async function verifiesUnifiedRootWorkspaces(page: Page): Promise<void> {
     'aria-current',
     'page',
   );
-  await page.screenshot({
+  await captureUi(page, {
     path: '../../../output/ui/workspace-weekly-desktop.png',
     fullPage: true,
   });
@@ -1001,7 +1019,7 @@ async function verifiesUnifiedRootWorkspaces(page: Page): Promise<void> {
     'page',
   );
   await expect(page.getByRole('group', { name: '收藏夹' })).toBeVisible();
-  await page.screenshot({
+  await captureUi(page, {
     path: '../../../output/ui/workspace-favorites-mobile.png',
     fullPage: true,
   });
@@ -1016,7 +1034,7 @@ async function verifiesUnifiedRootWorkspaces(page: Page): Promise<void> {
   await page.getByRole('combobox', { name: /^期刊：/ }).click();
   const weeklyList = page.getByRole('listbox');
   await expect(weeklyList.getByRole('option', { selected: true })).toHaveCount(1);
-  await page.screenshot({
+  await captureUi(page, {
     path: '../../../output/ui/workspace-weekly-mobile.png',
     fullPage: true,
   });
@@ -1053,7 +1071,7 @@ async function verifiesDesktopNavigation(
   ]);
   await expectElementChromeToBeGrayscale(trigger, ['backgroundColor', 'borderColor', 'color']);
   await expectThemeFocusRingToUseBlue(page, trigger);
-  await page.screenshot({ path: '../../../output/ui/default-chrome-dark.png', fullPage: true });
+  await captureUi(page, { path: '../../../output/ui/default-chrome-dark.png', fullPage: true });
   return { currentNavigationLink, trigger };
 }
 
@@ -1076,7 +1094,7 @@ async function verifiesAccountThemeControls(page: Page, trigger: Locator): Promi
     'borderColor',
     'color',
   ]);
-  await page.screenshot({
+  await captureUi(page, {
     path: '../../../output/ui/navigation-account-desktop.png',
     fullPage: true,
   });
@@ -1160,7 +1178,7 @@ async function verifiesLightAndSystemTheme(
   ]);
   await expectElementChromeToBeGrayscale(trigger, ['backgroundColor', 'borderColor', 'color']);
   await expectThemeFocusRingToUseBlue(page, trigger);
-  await page.screenshot({ path: '../../../output/ui/default-chrome-light.png', fullPage: true });
+  await captureUi(page, { path: '../../../output/ui/default-chrome-light.png', fullPage: true });
 
   await trigger.click();
   await page.getByRole('menuitemradio', { name: '跟随系统' }).click();
@@ -1187,7 +1205,7 @@ async function verifiesMobileNavigation(page: Page): Promise<void> {
     'page',
   );
   await expect(page.locator('[data-slot="mobile-tab-bar"]')).toHaveCSS('padding-bottom', '32px');
-  await page.screenshot({ path: '../../../output/ui/navigation-mobile.png', fullPage: true });
+  await captureUi(page, { path: '../../../output/ui/navigation-mobile.png', fullPage: true });
 }
 
 /**
@@ -1231,7 +1249,7 @@ async function verifiesMobileArticleBounds(
 ): Promise<void> {
   expectMobileArticleCardBounds(articleCardBox);
   expectMobileArticleTitleBounds(articleCardBox, articleTitleBox);
-  await page.screenshot({ path: '../../../output/ui/search-results-mobile.png', fullPage: true });
+  await captureUi(page, { path: '../../../output/ui/search-results-mobile.png', fullPage: true });
 }
 
 /** Assert the original card bounds against the mobile viewport. */
@@ -1361,7 +1379,7 @@ async function verifiesNarrowThemeMenu(page: Page, mobileTrigger: Locator): Prom
   await expect
     .poll(() => mobileMenu.evaluate((element) => element.scrollWidth <= element.clientWidth))
     .toBe(true);
-  await page.screenshot({
+  await captureUi(page, {
     path: '../../../output/ui/theme-controls-mobile.png',
     animations: 'disabled',
   });
@@ -1901,7 +1919,7 @@ async function interfacePolishControlsTest({ page }: { page: Page }): Promise<vo
   const badgeBox = await card.getByText('开放获取', { exact: true }).boundingBox();
   expect(badgeBox?.y ?? 0).toBeGreaterThanOrEqual((titleBox?.y ?? 0) + (titleBox?.height ?? 0));
   await expect(title).toHaveCSS('text-wrap-style', 'auto');
-  await page.screenshot({ path: '../../../output/ui/polish-search-mobile.png', fullPage: true });
+  await captureUi(page, { path: '../../../output/ui/polish-search-mobile.png', fullPage: true });
 
   const details = page.getByRole('button', { name: /^查看文章详情：/ });
   await expectComfortableTarget(details, 44);
@@ -1923,7 +1941,7 @@ async function interfacePolishControlsTest({ page }: { page: Page }): Promise<vo
     await expectComfortableTarget(control, 44);
     await expect.poll(() => control.innerText()).toBe('');
   }
-  await page.screenshot({
+  await captureUi(page, {
     path: '../../../output/ui/article-dialog-mobile.png',
     fullPage: true,
     animations: 'disabled',
@@ -1932,7 +1950,7 @@ async function interfacePolishControlsTest({ page }: { page: Page }): Promise<vo
   expect(
     await articleActions.evaluate((element) => element.scrollWidth <= element.clientWidth),
   ).toBe(true);
-  await page.screenshot({
+  await captureUi(page, {
     path: '../../../output/ui/article-dialog-narrow.png',
     fullPage: true,
     animations: 'disabled',
@@ -1953,7 +1971,7 @@ async function interfacePolishControlsTest({ page }: { page: Page }): Promise<vo
   await page.mouse.down();
   await expect.poll(() => readRenderedScale(submit)).toBeLessThan(0.99);
   expect(await readRenderedScale(submit)).toBeGreaterThanOrEqual(0.9);
-  await page.screenshot({ path: '../../../output/ui/polish-press-desktop.png', fullPage: true });
+  await captureUi(page, { path: '../../../output/ui/polish-press-desktop.png', fullPage: true });
   await page.mouse.up();
   await expect.poll(() => readRenderedScale(submit)).toBe(1);
   await clear.hover();
@@ -2012,7 +2030,7 @@ async function interfacePolishFavoriteTest({ page }: { page: Page }): Promise<vo
     }),
   ).toBe(true);
   await expect(page.getByRole('link', { name: '查看摘要页' })).toBeVisible();
-  await page.screenshot({
+  await captureUi(page, {
     path: '../../../output/ui/polish-favorite-light.png',
     fullPage: true,
     animations: 'disabled',
@@ -2021,7 +2039,7 @@ async function interfacePolishFavoriteTest({ page }: { page: Page }): Promise<vo
   await expectReadableControlText(folder);
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('html')).toHaveClass(/dark/);
-  await page.screenshot({
+  await captureUi(page, {
     path: '../../../output/ui/polish-favorite-dark.png',
     fullPage: true,
     animations: 'disabled',
@@ -2300,7 +2318,7 @@ async function journalRatingBrowserTest({ page }: { page: Page }): Promise<void>
   await expect(ratingPill).toHaveAccessibleName('期刊评级：已选 3 项');
   await expect(results.getByText('Rating combination article A', { exact: true })).toBeVisible();
   await expect(results.getByText('Rating combination article B', { exact: true })).toHaveCount(0);
-  await page.screenshot({
+  await captureUi(page, {
     path: '../../../output/ui/journal-rating-desktop.png',
     fullPage: true,
     animations: 'disabled',
@@ -2313,7 +2331,7 @@ async function journalRatingBrowserTest({ page }: { page: Page }): Promise<void>
     'true',
   );
   await ratingList.getByRole('option', { name: 'FMS A', exact: true }).click();
-  await page.screenshot({
+  await captureUi(page, {
     path: '../../../output/ui/journal-rating-mobile.png',
     animations: 'disabled',
   });
@@ -2552,7 +2570,7 @@ test('typesets article math within the desktop and phone reader widths', async (
       ).toBe(true);
     }
     await expect(highlights.first()).toBeInViewport();
-    await page.screenshot({ path: '../../../output/ui/article-math-' + width + '.png' });
+    await captureUi(page, { path: '../../../output/ui/article-math-' + width + '.png' });
   }
 });
 
@@ -2653,7 +2671,7 @@ async function mobileSidebarScrollTest({ page }: { page: Page }): Promise<void> 
   const lastSection = drawer.getByText('field_24', { exact: true });
   await expect(lastSection).toBeAttached();
   await expect(lastSection).not.toBeInViewport();
-  await page.screenshot({
+  await captureUi(page, {
     path: '../../../output/ui/mobile-sidebar-top.png',
     animations: 'disabled',
   });
@@ -2667,7 +2685,7 @@ async function mobileSidebarScrollTest({ page }: { page: Page }): Promise<void> 
     .toBeGreaterThan(0);
   await expect(lastSection).toBeInViewport();
   await expect(drawer.getByRole('button', { name: '关闭', exact: true })).toHaveCount(0);
-  await page.screenshot({
+  await captureUi(page, {
     path: '../../../output/ui/mobile-sidebar-bottom.png',
     animations: 'disabled',
   });
@@ -4416,7 +4434,7 @@ async function themeInteractionFeedbackTest({ page }: { page: Page }): Promise<v
       colorScheme === 'light' ? 'rgb(49, 96, 219)' : 'rgb(48, 97, 217)',
     );
     await expect(recommendationSwitch).toHaveAttribute('data-checked', '');
-    await page.screenshot({
+    await captureUi(page, {
       path: `../../../output/ui/visual-settings-${colorScheme}.png`,
       animations: 'disabled',
     });
@@ -4589,14 +4607,14 @@ async function cfpTrackingPageTest({ page }: { page: Page }): Promise<void> {
         (footerTextBox!.y + footerTextBox!.height / 2),
     ),
   ).toBeLessThanOrEqual(1);
-  await page.screenshot({ path: '../../../output/ui/cfp-tracking-desktop.png', fullPage: true });
+  await captureUi(page, { path: '../../../output/ui/cfp-tracking-desktop.png', fullPage: true });
 
   await page.getByRole('button', { name: /^暂未适配/ }).click();
   await page.getByRole('button', { name: /Ad Hoc Networks/ }).click();
   await expect(page.getByRole('heading', { name: '暂未适配' })).toBeVisible();
   await expect(page.locator('[data-slot="cfp-notice"]')).toHaveCount(0);
   await expect(page.getByRole('link', { name: '查看征稿原文' })).toHaveCount(0);
-  await page.screenshot({ path: '../../../output/ui/cfp-tracking-unadapted.png', fullPage: true });
+  await captureUi(page, { path: '../../../output/ui/cfp-tracking-unadapted.png', fullPage: true });
 
   await page.getByRole('combobox', { name: '征稿数据库' }).click();
   await page.getByRole('option', { name: '中文期刊' }).click();
@@ -4632,13 +4650,13 @@ async function cfpTrackingPageTest({ page }: { page: Page }): Promise<void> {
       .locator('#main-content')
       .evaluate((element) => element.scrollWidth <= element.clientWidth),
   ).toBe(true);
-  await page.screenshot({ path: '../../../output/ui/cfp-tracking-mobile.png', fullPage: true });
+  await captureUi(page, { path: '../../../output/ui/cfp-tracking-mobile.png', fullPage: true });
   const mobileNavigation = page.locator('nav[aria-label="页面导航"]:visible');
   await expect(
     mobileNavigation.getByRole('link', { name: '征稿追踪', exact: true }),
   ).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('combobox', { name: '征稿数据库' })).toBeVisible();
-  await page.screenshot({
+  await captureUi(page, {
     path: '../../../output/ui/cfp-tracking-mobile-sidebar.png',
     fullPage: true,
   });
@@ -4776,7 +4794,7 @@ async function expandedCfpSourceStatesTest({ page }: { page: Page }): Promise<vo
   const timeline = page.locator(`#${await timelineTrigger.getAttribute('aria-controls')}`);
   await expect(timeline).toContainText('October 1st 2026');
   await expect(timeline).toContainText('November 1, 2026');
-  await page.screenshot({
+  await captureUi(page, {
     path: '../../../output/ui/cfp-tracking-original-timeline.png',
     fullPage: true,
   });
@@ -4791,7 +4809,7 @@ async function expandedCfpSourceStatesTest({ page }: { page: Page }): Promise<vo
     '_blank',
   );
   await expect(page.locator('[data-slot="cfp-notice"]')).toHaveCount(0);
-  await page.screenshot({
+  await captureUi(page, {
     path: '../../../output/ui/cfp-tracking-known-empty.png',
     fullPage: true,
   });
@@ -4805,7 +4823,7 @@ async function expandedCfpSourceStatesTest({ page }: { page: Page }): Promise<vo
         .evaluate((element) => element.scrollWidth <= element.clientWidth),
     )
     .toBe(true);
-  await page.screenshot({
+  await captureUi(page, {
     path: '../../../output/ui/cfp-tracking-known-empty-mobile.png',
     fullPage: true,
   });
