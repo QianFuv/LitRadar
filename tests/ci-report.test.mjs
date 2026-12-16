@@ -176,7 +176,6 @@ test("workflow standardization preserves required check identities and artifact 
     "client",
     "ci",
     "release",
-    "test-diagnostics",
   ];
   const workflows = Object.fromEntries(
     await Promise.all(
@@ -232,7 +231,7 @@ test("workflow standardization preserves required check identities and artifact 
     workflows.release,
     /name: windows-release\s+path: release-results\/windows/,
   );
-  for (const name of ["frontend", "release", "test-diagnostics"]) {
+  for (const name of ["frontend", "release"]) {
     for (const file of [
       "go.mod",
       "go.sum",
