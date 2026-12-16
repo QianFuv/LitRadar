@@ -173,7 +173,7 @@ test("workflow standardization preserves required check identities and artifact 
   const names = [
     "backend",
     "frontend",
-    "client",
+    "package",
     "ci",
     "release",
   ];
@@ -215,23 +215,31 @@ test("workflow standardization preserves required check identities and artifact 
     "Package and smoke Windows distribution",
     "Build Linux image",
     "Smoke image and package tested binaries",
+  ]) {
+    assert.match(workflows.package, new RegExp(`name: ${name}\\s+id: [a-z_]+`));
+  }
+  for (const name of [
     "Publish binary release",
     "Promote the highest published stable version",
     "Verify public release and asset membership",
   ]) {
     assert.match(workflows.release, new RegExp(`name: ${name}\\s+id: [a-z_]+`));
   }
-  assert.match(workflows.release, /-File -Filter \*\.log/);
-  assert.match(workflows.release, /ci-report.mjs manifest @logs/);
+  assert.match(workflows.package, /-File -Filter \*\.log/);
+  assert.match(workflows.package, /ci-report.mjs manifest @logs/);
   assert.match(
-    workflows.release,
-    /name: linux-release\s+path: release-results/,
+    workflows.package,
+    /name: package-server-linux\s+path: \|\s+release-results\/ci-manifest.json/,
+  );
+  assert.match(
+    workflows.package,
+    /name: package-server-windows\s+path: \|\s+release-results\/windows\//,
   );
   assert.match(
     workflows.release,
-    /name: windows-release\s+path: release-results\/windows/,
+    /pattern: package-\*\s+path: release-results\n/,
   );
-  for (const name of ["frontend", "release"]) {
+  for (const name of ["frontend", "package"]) {
     for (const file of [
       "go.mod",
       "go.sum",

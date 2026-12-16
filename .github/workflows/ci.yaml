@@ -73,19 +73,24 @@ jobs:
       cancel-in-progress: true
     uses: ./.github/workflows/frontend.yaml
 
-  client:
-    name: Client
+  # Stage 3: build-acceptance. Releases sign and version the same packages they publish.
+  package:
+    name: Package
     needs: release-rules
     if: ${{ !cancelled() }}
     concurrency:
-      group: client-${{ needs.release-rules.outputs.release == 'true' && format('release-{0}', github.run_id) || format('quality-{0}-{1}', github.event_name, github.event.pull_request.number || github.ref) }}
+      group: package-${{ needs.release-rules.outputs.release == 'true' && format('release-{0}', github.run_id) || format('quality-{0}-{1}', github.event_name, github.event.pull_request.number || github.ref) }}
       cancel-in-progress: true
-    uses: ./.github/workflows/client.yaml
+    uses: ./.github/workflows/package.yaml
+    secrets: inherit
+    with:
+      release: ${{ needs.release-rules.outputs.release == 'true' }}
+      version: ${{ needs.release-rules.outputs.version }}
 
-  # Stages 3 and 4: build-acceptance, then publish inside the reusable workflow.
+  # Stage 4: publish the packages built by this run.
   release:
     name: Version release
-    needs: [release-rules, backend, frontend, client]
+    needs: [release-rules, backend, frontend, package]
     if: needs.release-rules.outputs.release == 'true'
     permissions:
       contents: write

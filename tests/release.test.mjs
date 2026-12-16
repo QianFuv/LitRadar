@@ -50,9 +50,6 @@ test("complete releases require server archives, Web and Windows clients and one
 test("release completion rejects skipped publication even when earlier jobs succeeded", () => {
   const jobs = {
     context: { result: "success", outputs: { published: "false" } },
-    windows: { result: "success" },
-    linux: { result: "success" },
-    client: { result: "success" },
     publish: { result: "success" },
     promote: { result: "success" },
   };
@@ -67,9 +64,6 @@ test("release completion rejects skipped publication even when earlier jobs succ
   const retry = {
     ...jobs,
     context: { result: "success", outputs: { published: "true" } },
-    windows: { result: "skipped" },
-    linux: { result: "skipped" },
-    client: { result: "skipped" },
     publish: { result: "skipped" },
   };
   verifyReleaseJobs(retry);
@@ -77,7 +71,7 @@ test("release completion rejects skipped publication even when earlier jobs succ
     verifyReleaseJobs({ ...retry, promote: { result: "skipped" } }),
   );
   assert.throws(() =>
-    verifyReleaseJobs({ ...retry, windows: { result: "success" } }),
+    verifyReleaseJobs({ ...retry, publish: { result: "success" } }),
   );
   assert.throws(() =>
     verifyReleaseJobs({ ...jobs, context: { result: "success", outputs: {} } }),

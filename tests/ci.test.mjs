@@ -10,7 +10,7 @@ import {
 
 /** Require every shipped client Go variant to be linted after its embedded assets exist. */
 test("client lint covers web, native, smoke and Android after packaging", () => {
-  const workflow = fs.readFileSync(".github/workflows/client.yaml", "utf8");
+  const workflow = fs.readFileSync(".github/workflows/package.yaml", "utf8");
   const packageStep = workflow.indexOf("id: package");
   const lintStep = workflow.indexOf("id: lint");
   const lintEnd = workflow.indexOf("- name: Verify signed Android package", lintStep);
@@ -110,8 +110,8 @@ test("release prerequisites include every lane and obsolete quality runs are iso
   assert.match(backend, /fail-fast: false/);
   assert.match(backend, /needs: checks\s+if: always\(\)/);
   assert.match(backend, /test "\$CHECKS_RESULT" = success/);
-  assert.match(ci, /needs: \[release-rules, backend, frontend, client\]/);
-  for (const name of ["backend", "frontend", "client"]) {
+  assert.match(ci, /needs: \[release-rules, backend, frontend, package\]/);
+  for (const name of ["backend", "frontend", "package"]) {
     assert.match(
       ci,
       new RegExp(

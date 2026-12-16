@@ -1,0 +1,549 @@
+name: Package
+
+on:
+  workflow_call:
+    inputs:
+      release:
+        description: Build the release version and sign Android
+        required: false
+        type: boolean
+        default: false
+      version:
+        description: Release version; defaults to VERSION
+        required: false
+        type: string
+    secrets:
+      ANDROID_SIGNING_KEYSTORE:
+        required: false
+      ANDROID_SIGNING_KEYSTORE_PASSWORD:
+        required: false
+      ANDROID_SIGNING_KEY_ALIAS:
+        required: false
+      ANDROID_SIGNING_KEY_PASSWORD:
+        required: false
+
+env:
+  GO_VERSION: "1.27.3"
+  GOLANGCI_LINT_VERSION: v2.15.0
+  TASK_VERSION: v3.54.0
+  WAILS_VERSION: v3.1.0
+
+permissions:
+  contents: read
+
+jobs:
+  # Stage 3: build-acceptance. Every push builds and smokes the shipped bytes; releases reuse them.
+  client:
+    name: Client ${{ matrix.target }} (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: web
+            platform: linux/amd64
+            os: ubuntu-26.04
+          - target: windows
+            platform: windows/amd64
+            os: windows-latest
+          - target: android
+            platform: android/arm64
+            os: ubuntu-26.04
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+    steps:
+      - name: Keep LF line endings
+        id: keep_lf_line_endings
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf input
+      - name: Checkout exact product source
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        id: go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: ${{ runner.os != 'Windows' }}
+          cache-dependency-path: |
+            go.mod
+            go.sum
+            third_party/go-sdk/go.mod
+            third_party/go-sdk/go.sum
+      - name: Locate Go module cache and tool binaries
+        id: go_paths
+        run: |
+          {
+            echo "modules=$(go env GOMODCACHE)"
+            echo "bin=$(go env GOPATH)/bin"
+            echo "exe=$(go env GOEXE)"
+          } >> "$GITHUB_OUTPUT"
+      - name: Cache Go modules
+        id: cache_go_modules
+        if: runner.os == 'Windows'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go_paths.outputs.modules }}
+          key: go-mod-${{ runner.os }}-${{ runner.arch }}-go${{ env.GO_VERSION }}-client-${{ hashFiles('go.mod', 'go.sum', 'third_party/go-sdk/go.mod', 'third_party/go-sdk/go.sum') }}
+      - name: Cache client tool binaries
+        id: cache_client_tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.go_paths.outputs.bin }}/task${{ steps.go_paths.outputs.exe }}
+            ${{ steps.go_paths.outputs.bin }}/golangci-lint${{ steps.go_paths.outputs.exe }}
+          key: go-tools-${{ runner.os }}-${{ runner.arch }}-go${{ env.GO_VERSION }}-task-${{ env.TASK_VERSION }}-golangci-${{ env.GOLANGCI_LINT_VERSION }}
+      - name: Install client tools
+        id: install_client_tools
+        if: steps.cache_client_tools.outputs.cache-hit != 'true'
+        run: |
+          go install "github.com/go-task/task/v3/cmd/task@${TASK_VERSION}"
+          go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${GOLANGCI_LINT_VERSION}"
+      - name: Cache Wails CLI
+        id: cache_wails
+        if: matrix.target == 'windows'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go_paths.outputs.bin }}/wails3${{ steps.go_paths.outputs.exe }}
+          key: go-tools-${{ runner.os }}-${{ runner.arch }}-go${{ env.GO_VERSION }}-wails3-${{ env.WAILS_VERSION }}
+      - name: Install Wails CLI
+        id: install_wails
+        if: matrix.target == 'windows' && steps.cache_wails.outputs.cache-hit != 'true'
+        run: go install "github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}"
+      - name: Set up pnpm
+        id: pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: 12.16.1
+      - name: Set up Node.js
+        id: node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26.11.1"
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install frontend dependencies
+        id: tools
+        run: pnpm install --frozen-lockfile
+      - name: Resolve Android signing availability
+        id: signing
+        if: matrix.target == 'android'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_SIGNING_KEYSTORE }}
+          ANDROID_SIGNING_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEYSTORE_PASSWORD }}
+          ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
+          ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
+          IS_RELEASE: ${{ inputs.release }}
+        run: |
+          mkdir -p release-results/client
+          if [[ "$IS_RELEASE" == true && ( -z "$KEYSTORE_BASE64" || -z "$ANDROID_SIGNING_KEYSTORE_PASSWORD" || -z "$ANDROID_SIGNING_KEY_ALIAS" || -z "$ANDROID_SIGNING_KEY_PASSWORD" ) ]]; then
+            echo 'build=false' >> "$GITHUB_OUTPUT"
+            echo '{"android":"omitted"}' > release-results/client/signing-status.json
+            echo '::warning::Android APK omitted: all four Android signing secrets are required for a release.'
+            echo '### Android APK omitted' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Missing Android signing secrets. Server, Web and Windows artifacts continue; no debug APK is published.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'build=true' >> "$GITHUB_OUTPUT"
+            if [[ "$IS_RELEASE" == true ]]; then
+              export KEYSTORE_PATH="$RUNNER_TEMP/litradar-release.keystore"
+              node --input-type=module -e 'import fs from "node:fs"; fs.writeFileSync(process.env.KEYSTORE_PATH, Buffer.from(process.env.KEYSTORE_BASE64, "base64"), {mode: 0o600})'
+              echo "ANDROID_SIGNING_KEYSTORE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+              echo '{"android":"signed"}' > release-results/client/signing-status.json
+            else
+              echo '{"android":"quality"}' > release-results/client/signing-status.json
+            fi
+          fi
+      - name: Set up Java 21 and Android SDK with NDK r28
+        id: android_tools
+        if: matrix.target == 'android' && steps.signing.outputs.build == 'true'
+        run: |
+          test -d "$JAVA_HOME_21_X64"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses >/dev/null || test "${PIPESTATUS[1]}" = 0
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - name: Check Wails web host
+        id: web_host
+        if: matrix.target == 'web'
+        working-directory: apps/client
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          test -z "$(gofmt -l ./*.go internal)"
+          go vet ./internal/...
+          go test -p 1 ./internal/...
+      - name: Build contracted client output
+        id: package
+        if: matrix.target != 'android' || steps.signing.outputs.build == 'true'
+        working-directory: apps/client
+        env:
+          ANDROID_SIGNING_KEYSTORE_PASSWORD: ${{ matrix.target == 'android' && secrets.ANDROID_SIGNING_KEYSTORE_PASSWORD || '' }}
+          ANDROID_SIGNING_KEY_ALIAS: ${{ matrix.target == 'android' && secrets.ANDROID_SIGNING_KEY_ALIAS || '' }}
+          ANDROID_SIGNING_KEY_PASSWORD: ${{ matrix.target == 'android' && secrets.ANDROID_SIGNING_KEY_PASSWORD || '' }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          case "$TARGET" in
+            web) task package:web; CGO_ENABLED=0 go vet -tags server,production . ;;
+            windows) task package:windows WAILS3=wails3 ;;
+            android) task package:android ;;
+          esac
+      - name: Lint client Go packages with target build tags
+        id: lint
+        if: matrix.target != 'android' || steps.signing.outputs.build == 'true'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          mkdir -p release-results/client
+          golangci-lint version
+          case "$TARGET" in
+            web)
+              CGO_ENABLED=0 GOOS=linux GOARCH=amd64 golangci-lint run --modules-download-mode readonly --build-tags server,production ./apps/client/... 2>&1 | tee release-results/client/lint.log
+              ;;
+            windows)
+              CGO_ENABLED=0 GOOS=windows GOARCH=amd64 golangci-lint run --modules-download-mode readonly --build-tags production ./apps/client/... 2>&1 | tee release-results/client/lint.log
+              CGO_ENABLED=0 GOOS=windows GOARCH=amd64 golangci-lint run --modules-download-mode readonly --build-tags production,smoke ./apps/client/... 2>&1 | tee release-results/client/lint-smoke.log
+              ;;
+            android)
+              CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang" CGO_ENABLED=1 GOOS=android GOARCH=arm64 golangci-lint run --modules-download-mode readonly --build-tags android,production ./apps/client/... 2>&1 | tee release-results/client/lint.log
+              ;;
+          esac
+      - name: Verify signed Android package
+        id: verify_signing
+        if: inputs.release && matrix.target == 'android' && steps.signing.outputs.build == 'true'
+        env:
+          ANDROID_SIGNING_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEYSTORE_PASSWORD }}
+          ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
+        run: node apps/client/scripts/verify-android-signing.mjs
+      - name: Build and smoke client web image
+        id: image
+        if: matrix.target == 'web'
+        env:
+          SOURCE_REPOSITORY: ${{ github.repository }}
+          IS_RELEASE: ${{ inputs.release }}
+        run: |
+          version="${RELEASE_VERSION:-$(cat VERSION)}"
+          image="ghcr.io/${SOURCE_REPOSITORY,,}-client-web:v${version}"
+          docker build -f apps/client/build/docker/Dockerfile.server \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$version" -t "$image" .
+          node apps/client/tests/client-web-smoke.mjs "$image"
+          if [[ "$IS_RELEASE" == true ]]; then
+            docker save --output release-results/client/image-client-web.tar "$image"
+            docker image inspect "$image" > release-results/client/image-client-web.json
+          fi
+      - name: Stage exact client artifact
+        id: stage
+        if: matrix.target != 'android' || steps.signing.outputs.build == 'true'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: node apps/client/scripts/package-client.mjs stage "$TARGET" "${RELEASE_VERSION:-$(cat VERSION)}"
+      - name: Record client artifact provenance
+        id: evidence
+        if: always()
+        env:
+          CI_STAGE: ${{ inputs.release && 'build-acceptance' || 'quality' }}
+          CI_PLATFORMS: ${{ matrix.platform }}
+          CI_STATUS: ${{ job.status }}
+          CI_CHECKS: ${{ toJSON(steps) }}
+          CI_REPORT_ROOT: release-results/client
+          CI_REQUIRE_FILES: ${{ inputs.release }}
+        run: node scripts/ci-report.mjs manifest .
+      - name: Upload client evidence and packages
+        id: upload
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-client-${{ matrix.target }}
+          path: release-results/client/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+      - name: Remove temporary Android keystore
+        id: cleanup_signing
+        if: always() && matrix.target == 'android'
+        run: rm -f -- "$RUNNER_TEMP/litradar-release.keystore"
+      - name: Report client summary
+        id: summary
+        if: always()
+        env:
+          CI_STAGE: ${{ inputs.release && 'build-acceptance' || 'quality' }}
+          CI_PLATFORMS: ${{ matrix.platform }}
+          CI_STATUS: ${{ job.status }}
+          CI_CHECKS: ${{ toJSON(steps) }}
+          CI_REPORT_ROOT: release-results/client
+        run: node scripts/ci-report.mjs summary
+
+  server-windows:
+    name: Server Windows x64 archive and smoke
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+    steps:
+      - name: Keep LF line endings
+        id: keep_lf_line_endings
+        run: git config --global core.autocrlf input
+      - name: Checkout exact product source
+        id: checkout_exact_product_source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        id: set_up_go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Locate Go module cache
+        id: go_paths
+        shell: bash
+        run: echo "modules=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+      - name: Cache Go modules
+        id: cache_go_modules
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go_paths.outputs.modules }}
+          key: go-mod-${{ runner.os }}-${{ runner.arch }}-go${{ env.GO_VERSION }}-server-${{ hashFiles('go.mod', 'go.sum', 'third_party/go-sdk/go.mod', 'third_party/go-sdk/go.sum') }}
+      - name: Set up Node.js
+        id: set_up_node_js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26.11.1"
+      - name: Package and smoke Windows distribution
+        id: package_and_smoke_windows_distribution
+        shell: bash
+        run: node apps/server/scripts/package-windows.mjs . "${RELEASE_VERSION:-$(cat VERSION)}" "$GITHUB_SHA"
+      - name: Record build-acceptance provenance
+        id: record_build_acceptance_provenance
+        if: always()
+        env:
+          CI_STAGE: ${{ inputs.release && 'build-acceptance' || 'quality' }}
+          CI_PLATFORMS: windows/amd64
+          CI_STATUS: ${{ job.status }}
+          CI_CHECKS: ${{ toJSON(steps) }}
+          CI_REPORT_ROOT: release-results/windows
+          CI_REQUIRE_FILES: "true"
+        run: node scripts/ci-report.mjs manifest assets smoke/summary.json
+
+      - name: Upload tested Windows archive
+        id: upload_tested_windows_archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-server-windows
+          path: |
+            release-results/windows/ci-manifest.json
+            release-results/windows/assets/
+            release-results/windows/smoke/summary.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Record Windows failure provenance
+        id: record_windows_failure_provenance
+        if: failure()
+        env:
+          CI_STAGE: ${{ inputs.release && 'build-acceptance' || 'quality' }}
+          CI_PLATFORMS: windows/amd64
+          CI_STATUS: ${{ job.status }}
+          CI_CHECKS: ${{ toJSON(steps) }}
+          CI_REPORT_ROOT: release-results/windows/smoke
+        run: |
+          $logs = @(Get-ChildItem -LiteralPath release-results/windows/smoke -File -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object Name)
+          node scripts/ci-report.mjs manifest @logs
+
+      - name: Upload Windows failure diagnostics
+        id: upload_windows_failure_diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-windows-diagnostics
+          path: |
+            release-results/windows/smoke/*.log
+            release-results/windows/smoke/ci-manifest.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Report build-acceptance summary
+        id: report_build_acceptance_summary
+        if: always()
+        env:
+          CI_STAGE: ${{ inputs.release && 'build-acceptance' || 'quality' }}
+          CI_PLATFORMS: windows/amd64
+          CI_STATUS: ${{ job.status }}
+          CI_CHECKS: ${{ toJSON(steps) }}
+          CI_REPORT_ROOT: release-results/windows
+        run: node scripts/ci-report.mjs summary
+
+  server-linux:
+    name: Server Linux amd64 image, archive and smoke
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+      IS_RELEASE: ${{ inputs.release }}
+    steps:
+      - name: Checkout source
+        id: checkout_source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        id: set_up_go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+          cache-dependency-path: |
+            go.mod
+            go.sum
+            third_party/go-sdk/go.mod
+            third_party/go-sdk/go.sum
+      - name: Set up Node.js
+        id: set_up_node_js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26.11.1"
+      - name: Set up Buildx
+        id: set_up_buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Resolve image identity
+        id: image
+        env:
+          SOURCE_REPOSITORY: ${{ github.repository }}
+        run: |
+          version="${RELEASE_VERSION:-$(cat VERSION)}"
+          description="$(awk 'NR > 1 && NF { print; exit }' README.md)"
+          description_bytes="$(printf '%s' "$description" | wc -c)"
+          if [[ -z "$description" || "$description_bytes" -gt 512 ]]; then
+            echo "README introduction must fit in 512 UTF-8 bytes" >&2
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "tag=ghcr.io/${SOURCE_REPOSITORY,,}-server:v${version}"
+            echo "created_at=$(git show -s --format=%cI "$GITHUB_SHA")"
+            echo "description=$description"
+          } >> "$GITHUB_OUTPUT"
+      - name: Validate Docker Compose
+        id: validate_docker_compose
+        run: |
+          mkdir -p release-results
+          docker compose -f docker-compose.yml \
+            config --format json > release-results/compose.json
+          node --input-type=module -e '
+            import assert from "node:assert/strict";
+            import fs from "node:fs";
+            const {services} = JSON.parse(fs.readFileSync("release-results/compose.json"));
+            assert.deepEqual(Object.keys(services).sort(), ["client-web", "gateway", "server"]);
+            assert(!services.server.ports && !services["client-web"].ports);
+            assert(services.gateway.ports[0].host_ip === "127.0.0.1");
+            assert(services.server.read_only && services["client-web"].read_only);
+          '
+
+      - name: Build Linux image
+        id: build_linux_image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_SUMMARY: "false"
+        with:
+          context: .
+          file: apps/server/Dockerfile
+          platforms: linux/amd64
+          tags: ${{ steps.image.outputs.tag }}
+          load: true
+          provenance: false
+          sbom: false
+          labels: |
+            org.opencontainers.image.created=${{ steps.image.outputs.created_at }}
+            org.opencontainers.image.description=${{ steps.image.outputs.description }}
+            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.title=LitRadar
+            org.opencontainers.image.version=${{ steps.image.outputs.version }}
+          cache-from: type=gha,scope=litradar-linux-amd64
+          cache-to: type=gha,mode=max,scope=litradar-linux-amd64
+      - name: Smoke image and package tested binaries
+        id: smoke_image_and_package_tested_binaries
+        env:
+          IMAGE_TAG: ${{ steps.image.outputs.tag }}
+          IMAGE_VERSION: ${{ steps.image.outputs.version }}
+        run: |
+          node apps/server/tests/container-smoke.mjs "$IMAGE_TAG"
+          test "$(docker run --rm --entrypoint litradar "$IMAGE_TAG" --version)" = "litradar $IMAGE_VERSION"
+          node apps/server/scripts/package-release.mjs "$IMAGE_TAG" amd64 "$IMAGE_VERSION"
+          cp test-results/container-smoke/summary.json release-results/smoke-amd64.json
+          docker image inspect "$IMAGE_TAG" > release-results/image-amd64.json
+          if [[ "$IS_RELEASE" == true ]]; then
+            docker save --output release-results/image-amd64.tar "$IMAGE_TAG"
+          fi
+      - name: Record build-acceptance provenance
+        id: record_build_acceptance_provenance
+        if: always()
+        env:
+          CI_STAGE: ${{ inputs.release && 'build-acceptance' || 'quality' }}
+          CI_PLATFORMS: linux/amd64
+          CI_STATUS: ${{ job.status }}
+          CI_CHECKS: ${{ toJSON(steps) }}
+          CI_REPORT_ROOT: release-results
+          CI_REQUIRE_FILES: "true"
+        run: |
+          payloads=(assets smoke-amd64.json image-amd64.json)
+          if [[ "$IS_RELEASE" == true ]]; then
+            payloads+=(image-amd64.tar)
+          fi
+          node scripts/ci-report.mjs manifest "${payloads[@]}"
+
+      - name: Upload tested Linux bytes
+        id: upload_tested_linux_bytes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-server-linux
+          path: |
+            release-results/ci-manifest.json
+            release-results/assets/
+            release-results/smoke-amd64.json
+            release-results/image-amd64.json
+            release-results/image-amd64.tar
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+      - name: Record Linux failure provenance
+        id: record_linux_failure_provenance
+        if: failure()
+        env:
+          CI_STAGE: ${{ inputs.release && 'build-acceptance' || 'quality' }}
+          CI_PLATFORMS: linux/amd64
+          CI_STATUS: ${{ job.status }}
+          CI_CHECKS: ${{ toJSON(steps) }}
+          CI_REPORT_ROOT: test-results/container-smoke
+        run: node scripts/ci-report.mjs manifest .
+
+      - name: Upload Linux failure diagnostics
+        id: upload_linux_failure_diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-linux-diagnostics
+          path: test-results/container-smoke/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Report build-acceptance summary
+        id: report_build_acceptance_summary
+        if: always()
+        env:
+          CI_STAGE: ${{ inputs.release && 'build-acceptance' || 'quality' }}
+          CI_PLATFORMS: linux/amd64
+          CI_STATUS: ${{ job.status }}
+          CI_CHECKS: ${{ toJSON(steps) }}
+          CI_REPORT_ROOT: release-results
+        run: node scripts/ci-report.mjs summary

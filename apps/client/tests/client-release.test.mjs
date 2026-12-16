@@ -57,7 +57,7 @@ async function evidenceFixture(root, android) {
     windows: "windows/amd64",
     android: "android/arm64",
   })) {
-    const directory = path.join(root, `client-${target}-release`);
+    const directory = path.join(root, `package-client-${target}`);
     fs.mkdirSync(directory, { recursive: true });
     if (target !== "android" || android === "signed") {
       fs.mkdirSync(path.join(directory, "assets"), { recursive: true });
@@ -235,7 +235,7 @@ for (const android of ["signed", "omitted"]) {
     );
     const filename = path.join(
       root,
-      "client-windows-release/assets",
+      "package-client-windows/assets",
       clientAssetName(VERSION, "windows"),
     );
     fs.appendFileSync(filename, "tampered");
@@ -256,7 +256,7 @@ test("Android quality signing cannot enter a release and omission cannot hide an
     /signed or explicitly omitted/,
   );
   await evidenceFixture(root, "omitted");
-  const directory = path.join(root, "client-android-release/assets");
+  const directory = path.join(root, "package-client-android/assets");
   fs.mkdirSync(directory);
   fs.writeFileSync(
     path.join(directory, clientAssetName(VERSION, "android")),
@@ -320,7 +320,7 @@ test("checksum manifest includes signed Android when present and always requires
 });
 
 test("workflows preserve isolated client quality and the release signing omission contract", () => {
-  const client = fs.readFileSync(".github/workflows/client.yaml", "utf8");
+  const client = fs.readFileSync(".github/workflows/package.yaml", "utf8");
   const frontend = fs.readFileSync(".github/workflows/frontend.yaml", "utf8");
   const release = fs.readFileSync(".github/workflows/release.yaml", "utf8");
   for (const command of [
@@ -329,7 +329,12 @@ test("workflows preserve isolated client quality and the release signing omissio
     "task package:android",
   ])
     assert(client.includes(command));
-  assert(client.includes("go-task/task/v3/cmd/task@v3.54.0"));
+  assert(client.includes("TASK_VERSION: v3.54.0"));
+  assert(client.includes("go-task/task/v3/cmd/task@${TASK_VERSION}"));
+  const taskfile = fs.readFileSync("apps/client/Taskfile.yml", "utf8");
+  const wailsVersion = taskfile.match(/cmd\/wails3@(v[\d.]+)/)[1];
+  assert(client.includes(`WAILS_VERSION: ${wailsVersion}`));
+  assert(client.includes("task package:windows WAILS3=wails3"));
   assert(
     client.includes("JAVA_HOME_21_X64") && client.includes("ndk;28.2.13676358"),
   );
@@ -347,7 +352,16 @@ test("workflows preserve isolated client quality and the release signing omissio
     "frontend-build=",
   ])
     assert(!release.includes(obsolete));
-  assert(release.includes("needs: [context, windows, linux, client]"));
+  assert(release.includes("pattern: package-*"));
+  for (const rebuild of [
+    "task package",
+    "docker build ",
+    "build-push-action",
+    "package-windows.mjs",
+    "package-release.mjs",
+    "setup-go",
+  ])
+    assert(!release.includes(rebuild), `Release must not rebuild: ${rebuild}`);
   assert(release.includes("node tests/compose-smoke.mjs"));
 });
 

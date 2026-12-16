@@ -14,7 +14,7 @@ export async function verifyClientEvidence(root, version, source) {
     windows: "windows/amd64",
     android: "android/arm64",
   })) {
-    const directory = path.join(root, `client-${target}-release`);
+    const directory = path.join(root, `package-client-${target}`);
     const manifest = JSON.parse(
       fs.readFileSync(path.join(directory, "ci-manifest.json"), "utf8"),
     );
@@ -128,7 +128,7 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  const root = "release-results/clients";
+  const root = "release-results";
   const version = process.env.RELEASE_VERSION;
   const source = process.env.RELEASE_SOURCE_SHA || process.env.GITHUB_SHA;
   if (process.argv[2] === "image") {
@@ -137,7 +137,7 @@ if (
         fs.readFileSync("release-results/loaded-client-image.json", "utf8"),
       )[0],
       JSON.parse(
-        fs.readFileSync(`${root}/client-web-release/smoke.json`, "utf8"),
+        fs.readFileSync(`${root}/package-client-web/smoke.json`, "utf8"),
       ),
       version,
       source,

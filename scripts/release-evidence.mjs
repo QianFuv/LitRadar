@@ -46,10 +46,10 @@ if (
   const read = (filename) =>
     JSON.parse(fs.readFileSync(`release-results/${filename}`, "utf8"));
   verifyReleaseEvidence({
-    image: read("image-amd64.json")[0],
+    image: read("package-server-linux/image-amd64.json")[0],
     loaded: read("loaded-image.json")[0],
-    linux: read("smoke-amd64.json"),
-    windows: read("windows/smoke/summary.json"),
+    linux: read("package-server-linux/smoke-amd64.json"),
+    windows: read("package-server-windows/smoke/summary.json"),
     version: process.env.RELEASE_VERSION,
     commit: process.env.GITHUB_SHA,
   });

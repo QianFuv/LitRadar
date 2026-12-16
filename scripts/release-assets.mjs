@@ -66,11 +66,16 @@ export function validateAssets(directory, version, windowsOnly = false) {
   });
 }
 
-/** Merge a verified Windows artifact into the tested Linux archive. */
+/** Merge the verified Windows and client packages into the tested Linux archive set. */
 function mergeAssets(version) {
-  const windowsDirectory = "release-results/windows/assets";
+  const windowsDirectory = "release-results/package-server-windows/assets";
   const assets = validateAssets(windowsDirectory, version, true);
   const directory = "release-results/assets";
+  fs.cpSync("release-results/package-server-linux/assets", directory, {
+    recursive: true,
+    errorOnExist: true,
+    force: false,
+  });
   const zip = assets[0].name;
   assert(
     !fs.existsSync(path.join(directory, zip)),
@@ -84,7 +89,7 @@ function mergeAssets(version) {
   for (const target of ["web", "windows", "android"]) {
     const name = clientAssetName(version, target);
     const source = path.join(
-      `release-results/clients/client-${target}-release/assets`,
+      `release-results/package-client-${target}/assets`,
       name,
     );
     if (target === "android" && !fs.existsSync(source)) continue;
