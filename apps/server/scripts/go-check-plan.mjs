@@ -52,11 +52,6 @@ export function goCheckPlan(lane = "all") {
       ],
     ]);
     checks.push([
-      `sdk-own-${mode}`,
-      "go",
-      ["-C", "third_party/go-sdk", ...flags, "./mcp"],
-    ]);
-    checks.push([
       `sdk-root-${mode}`,
       "go",
       [...flags, "github.com/modelcontextprotocol/go-sdk/mcp"],

@@ -29,7 +29,7 @@ test("client lint covers web, native, smoke and Android after packaging", () => 
   assert(workflow.includes(`GOLANGCI_LINT_VERSION: ${lintVersion}`));
 });
 
-test("regular and race lanes retain every root and replacement-module check", () => {
+test("regular and race lanes test the linked go-sdk replacement once each", () => {
   const expected = [
     "environment",
     "format",
@@ -38,9 +38,7 @@ test("regular and race lanes retain every root and replacement-module check", ()
     "vet",
     "regular",
     "race",
-    "sdk-own-regular",
     "sdk-root-regular",
-    "sdk-own-race",
     "sdk-root-race",
   ].sort();
   assert.deepEqual(
@@ -75,7 +73,7 @@ test("regular and race lanes retain every root and replacement-module check", ()
   );
   assert.equal(
     goCheckPlan("race").filter(([, , args]) => args.includes("test")).length,
-    3,
+    2,
   );
 });
 
